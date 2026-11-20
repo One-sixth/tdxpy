@@ -145,20 +145,87 @@ STD_SERVERS = [
 #: - setup 模式：116.205.143.214（通达信扩展市场 52 市场清单更广——独有「更多其它
 #:   指数 105」，2026-10-20 实测）、103.221.142.82（国泰君安 60 市场——英国股票 75/
 #:   香港债券 22；经典 EX 命令含外盘期货在 5 台服务器数据面一致）
+#: ⭐ 2026-11-14 扩池 5→19 台（期货 tick 全量拉取前实测）：新增 14 台全部通过
+#: TdxExHq_API connect + RBL8@2026-11-13 逐笔（首页 1800 满页），抽 106.52.170.195
+#: 翻页全天 27,690 笔与内置池精确同源（含夜盘 21:05:45 末笔，字段一致）——
+#: 画像（untrack/server_census.json，2026-11-09）EX 存活 19 台全数入池；
+#: 新增 14 台按 2026-11-14 实测 connect 延迟升序追加，多 worker 按序取台可独占。
 EX_SERVERS = [
     ("139.9.191.175", 7727),
     ("121.37.232.167", 7727),
     ("43.139.173.246", 7727),
     ("116.205.143.214", 7727),
     ("103.221.142.82", 7727),
+    # 以下 14 台为 2026-11-14 扩池（实测延迟升序）
+    ("159.75.90.107", 7727),
+    ("120.25.218.6", 7727),
+    ("112.74.214.43", 7727),
+    ("124.71.223.19", 7727),
+    ("106.52.170.195", 7727),
+    ("116.205.135.205", 7727),
+    ("113.45.175.47", 7727),
+    ("49.235.119.116", 7727),
+    ("175.24.47.69", 7727),
+    ("123.60.173.210", 7727),
+    ("150.158.9.199", 7727),
+    ("118.89.69.202", 7727),
+    ("49.234.13.160", 7727),
+    ("150.158.20.127", 7727),
 ]
 
 #: 实测可用的 MAC 通道服务器（7709，老三条 SETUP 会话；T0.4 2026-10-19 实测
 #: 600000 日线三台全通。标准服务器对 MAC 帧无响应，勿与 STD_SERVERS 混用）
+#: 2026-11-14 扩池 3→44：候选 = 11-09 画像 server_census mac_ok 45 台，
+#: untrack/mac_pool_resurvey.py 实测（connect+get_mac_ticks 600000 真拉）存活 44 台
+#: 按 connect 延迟升序入池（1 台 connect 失败剔除）；新池台与库内已灌数据
+#: 三方对账通过（510300 2026-10-15 4825 行零差、首末笔精确一致）。原 3 台中
+#: 121.37.207.165/123.60.47.136 留池，139.9.52.158 未入 11-09 画像且当日拉取
+#: 连接不稳，弃用。
 MAC_SERVERS = [
+    ("120.76.152.87", 7709),
+    ("218.17.146.5", 7709),
+    ("121.33.228.164", 7709),
     ("121.37.207.165", 7709),
+    ("59.36.5.11", 7709),
+    ("58.67.221.146", 7709),
+    ("45.116.35.251", 7709),
+    ("120.196.72.45", 7709),
+    ("123.88.147.5", 7709),
+    ("60.191.117.167", 7709),
+    ("101.52.238.101", 7709),
+    ("210.21.65.136", 7709),
+    ("218.75.126.9", 7709),
+    ("180.153.18.170", 7709),
+    ("183.131.224.27", 7709),
+    ("58.34.106.207", 7709),
+    ("120.199.2.123", 7709),
+    ("115.238.56.198", 7709),
+    ("120.253.221.207", 7709),
+    ("115.238.90.165", 7709),
+    ("115.238.90.170", 7709),
+    ("121.36.248.138", 7709),
+    ("117.34.114.27", 7709),
     ("123.60.47.136", 7709),
-    ("139.9.52.158", 7709),
+    ("120.199.2.122", 7709),
+    ("103.251.85.94", 7709),
+    ("117.34.114.20", 7709),
+    ("183.131.224.21", 7709),
+    ("219.146.254.27", 7709),
+    ("117.149.2.68", 7709),
+    ("60.12.136.250", 7709),
+    ("183.242.231.6", 7709),
+    ("117.34.114.13", 7709),
+    ("117.34.114.16", 7709),
+    ("8.160.37.6", 7709),
+    ("117.34.114.14", 7709),
+    ("117.34.114.17", 7709),
+    ("111.15.15.43", 7709),
+    ("60.12.136.251", 7709),
+    ("116.128.207.164", 7709),
+    ("221.0.195.48", 7709),
+    ("117.34.114.18", 7709),
+    ("202.108.254.67", 7709),
+    ("117.149.2.70", 7709),
 ]
 
 #: 实测可用的 MAC EX 通道服务器（7727，0x2454 login 会话 + 帧首字节 0x01）；
@@ -187,13 +254,44 @@ EX_PAGE_SIZE = 1800
 #: EX K 线单页上限
 EX_BARS_PAGE_SIZE = 700
 
-#: MAC 逐笔 bs_flag=8 = 集合竞价委托（非成交；vol 为累计值，2026-11-04 定性自 pytdxdata 0.6.5）
-_BS_AUCTION_ORDER = 8
+#: MAC 逐笔 bs_flag=8 = 集合竞价委托（非成交；vol 为累计值，2026-11-04 定性自 pytdxdata 0.6.5）。
+#: 2026-11-20 起原始 bs_flag 不再输出，过滤与聚合一律按解码后的 ``bs_label == "竞价委托"``。
+
+def _is_auction_order(row):
+    """竞价委托判定（2026-11-20）。
+
+    已解码品种看 ``bs_label``；未解码品种（bond / preferred / 未登记段）没有 label，
+    按原始码值兜底：小值空间里 8 = 竞价委托。期货（方向码×10000+秒）与指数（{2,3}）
+    不适用该兜底。
+    """
+    if row.get("bs_label") == "竞价委托":
+        return True
+    return row.get("unknow_1") == 8 and row.get("asset_class") not in ("futures", "index")
 
 
-# ---------------------------------------------------------------------------
-# 解析工具
-# ---------------------------------------------------------------------------
+#: MAC 逐笔列结构（空结果补列用；与 MacTicksCmd.parseResponse 输出一致）
+_MAC_TICK_COLS = [
+    "time", "price", "vol", "hour", "minute", "second",
+    "asset_class", "bs_label", "direction", "bs_second", "time_bs",
+    "trade_count_kind", "trades", "avg_price", "position_change",
+    "unknow_1", "unknow_2", "unknow_bytes",
+]
+
+#: std 逐笔列结构（空结果补列用；与两个 std 分笔 parser 输出一致）
+STD_TICK_COLS = [
+    "time", "price", "vol", "asset_class", "bs_label", "direction",
+    "bs_second", "time_bs", "trade_count_kind", "trades",
+    "avg_price", "position_change", "unknow_1", "unknow_2", "unknow_bytes",
+]
+
+#: EX 逐笔列结构（空结果补列用；0x0FC6 输出，含 nature 拆分）
+EX_TICK_COLS = [
+    "date", "hour", "minute", "price", "volume", "zengcang",
+    "natrue_name", "nature_name", "direction", "nature",
+    "nature_mark", "nature_value", "unknow_bytes",
+]
+
+
 
 # ---------------------------------------------------------------------------
 # 点分式 symbol 解析（2026-09-17 定版：唯一格式 "{市场}.{代码}"）
@@ -349,7 +447,7 @@ def _parse_symbol(symbol):
                 raise ValueError(
                     f"数字市场段 {market_key} 与标准市场号 0/1/2 语义冲突（id=1 为 EX 临时股，"
                     f"误路由会静默出错）。std 市场请用 sh/sz/bj，EX 市场请用别名或 >=3 的 id"
-                )
+                ) from None
             try:
                 ex_id = int(ExMarket(int(market_key)))
             except ValueError:
@@ -661,7 +759,7 @@ def _business_ping(host, port, timeout, kind="std", detail=False):
                 return (None, stage) if detail else None
         latency = time.monotonic() - t0
         return (latency, "ok") if detail else latency
-    except Exception:  # noqa: BLE001——探测对任何失败一律静默降级为不可达
+    except Exception:  # 探测对任何失败一律静默降级为不可达
         return (None, stage) if detail else None
     finally:
         if api is not None:
@@ -1005,6 +1103,9 @@ class TdxClient:
         :param page_size: 翻页单页条数（std ≤800，EX ≤700）
         :param max_pages: 翻页页数上限（防失控；None=不限）
         :return: pd.DataFrame（datetime/open/close/high/low/vol/amount，按时间升序）
+            EX 品种第 5 字段按市场分型：权益类（港美英德新/新三板/B转H/港债）= ``amount``
+            成交额（``position`` 置 0），期货/期权/指数类 = ``position`` 持仓量
+            （``amount`` 置 0）——见 ``parser/ext/ex_get_instrument_bars.py`` 登记表。
         """
         kind, market_id, code = _parse_symbol(symbol)
         category = normalize_period(period)
@@ -1145,28 +1246,39 @@ class TdxClient:
         :param all: True 自动翻页拉全天并按时间排序（std 2000/页，ex 1800/页）；False 只取第一页
 
         :return: pd.DataFrame。列结构分市场：
-            - std: ``time(HH:MM) / price / vol / buyorsell``
+            - std: ``time(HH:MM) / price / vol`` + 解码列（``asset_class / bs_label /
+              direction / bs_second / time_bs / trade_count_kind / trades /
+              avg_price / position_change / unknow_1 / unknow_2 / unknow_bytes``）；
+              历史分笔无笔数字段，``trades`` 恒 None
             - ex:  ``date(datetime) / hour / minute / price / volume / zengcang /
-              natrue_name / nature_name / direction / nature``
+              natrue_name / nature_name / direction / nature /
+              nature_mark / nature_value / unknow_bytes``
             无数据日期（服务器未存该日分笔）返回同列结构的空 DataFrame。
 
         .. note:: EX 分笔服务器仅保留数月级深度（2026-09 实测：CUL8 2026-06 仍有
-           18851 条、2024-01 已为空），更早日期请用 bars_range 的 1 分钟 K 线
-           （深度更深）。非交易日返回空属正常。
+           18851 条、2024-01 已为空；2026-11-11 复核深度 ~5-7 个月滚动保留），更早日期
+           请用 bars_range 的 1 分钟 K 线（深度更深）。非交易日返回空属正常。
+           ⚠️ 期货 EX tick 字段（2026-11-11 实测）：``price`` 为定点 ×1000（÷1000 还原）；
+           ``direction`` ∈ {-1,0,1}（买/中性/卖）；``natrue_name`` 为开平性质中文
+           （多开/多平/空开/空平/多换/空换/双开/双平/开仓/平仓/换手），由
+           ``direction + zengcang + volume`` 三字段推导（非黑盒：2026-11-11 实测按源码
+           逻辑推导与 natrue_name 一致率 100%）；``nature`` 数字字段 **= 方向码×10000+秒**
+           （与 MAC EX bs_flag 同构：`//10000` = 方向码 0买/1卖/2中性、`%10000` = 秒，**不直接编码开平
+           性质**——开平性质由上述三字段推导，nature 数字本身只含方向+秒），并拆出
+           ``nature_mark``（//10000=方向码）与 ``nature_value``（%10000=秒）两列；港股/
+           创业板（31/48）独立编码 0=B/256=S，拆分列为 None；``zengcang`` 为
+           每笔持仓量**变化量**（非绝对持仓量，绝对值用 bars 的 VolInStock）。
+           退市合约（已摘牌月合约）tick/日线/分钟线全空，仅主连 L8/加权 L9 可查。
         """
         kind, market_id, code = _parse_symbol(symbol)
         trade_date = normalize_date(date) if date is not None else int(datetime.now().strftime("%Y%m%d"))
 
         # 空结果补标准列：无数据日期（服务器未存该日分笔）返回空但列结构与有数据时
         # 一致，下游按列访问不 KeyError（2026-10-19 tick 全量任务实测踩坑）。
-        _STD_TICK_COLS = ["time", "price", "vol", "buyorsell"]
-        _EX_TICK_COLS = ["date", "hour", "minute", "price", "volume", "zengcang",
-                         "natrue_name", "nature_name", "direction", "nature"]
-
         if kind == "ex":
             if not all:
                 rows = self._ex_call("get_history_transaction_data", market_id, code, trade_date, 0, EX_PAGE_SIZE)
-                return _sorted_df(rows) if rows else pd.DataFrame(columns=_EX_TICK_COLS)
+                return _sorted_df(rows) if rows else pd.DataFrame(columns=EX_TICK_COLS)
             rows, _, _ = _paginate_adaptive(
                 lambda pos, cnt: self._ex_call(
                     "get_history_transaction_data", market_id, code, trade_date, pos, cnt),
@@ -1175,7 +1287,7 @@ class TdxClient:
                 ctx=f"ticks(ex,{code})",
             )
             if not rows:
-                return pd.DataFrame(columns=_EX_TICK_COLS)
+                return pd.DataFrame(columns=EX_TICK_COLS)
             # 分页拼接后页间逆序（start=0 取最新段，递增翻页往回翻）——统一按时间重排。
             # EX tick 字段为 date(datetime 含秒)；std 为 time(HH:MM 字符串)。
             rows.sort(key=lambda r: r["date"] if "date" in r else r["time"])
@@ -1183,7 +1295,7 @@ class TdxClient:
 
         if not all:
             rows = self._hq_call("get_history_transaction_data", market_id, code, 0, MAX_PAGE_SIZE, trade_date)
-            return _sorted_df(rows) if rows else pd.DataFrame(columns=_STD_TICK_COLS)
+            return _sorted_df(rows) if rows else pd.DataFrame(columns=STD_TICK_COLS)
         rows, _, _ = _paginate_adaptive(
             lambda pos, cnt: self._hq_call(
                 "get_history_transaction_data", market_id, code, pos, cnt, trade_date),
@@ -1192,7 +1304,7 @@ class TdxClient:
             ctx=f"ticks(std,{code})",
         )
         if not rows:
-            return pd.DataFrame(columns=_STD_TICK_COLS)
+            return pd.DataFrame(columns=STD_TICK_COLS)
         # 同上：分页拼接页间逆序，统一按 time 重排（time 为 HH:MM 带前导零，字符串序=时间序）。
         # ⚠️ 同一分钟内的笔序依赖服务器返回顺序（分笔实为 3 秒快照聚合，HH:MM 粒度
         # 内无更细时间戳），跨页同分钟笔序不保证稳定——协议口径如此，非实现缺陷。
@@ -1206,6 +1318,12 @@ class TdxClient:
 
         与 bars() 的差异：走 MAC 服务器池（独立连接，老三条 SETUP 会话）；
         页上限 700；数据面与标准通道互相独立（部分品种两边都有，MAC 侧更新更快）。
+
+        返回除 OHLC/vol/amount 外追加解码列（2026-11-20 TQ 官方对照）：
+        ``asset_class / position / float_shares / up_count / down_count / settlement``——
+        个股/基金 ``float_shares`` = 流通股本（万股/万份）；A 股指数 ``up_count``/``down_count``
+        = 上涨/下跌家数（第 7 字段为 u16 对，不是 float）；期货（MAC EX）``position`` = 持仓量、
+        ``settlement`` = 结算价、``amount`` 置 0（第 5 字段是持仓量不是成交额）。
 
         :param symbol: 点分式标准市场 symbol，如 "sh.600000"/"sz.000001"
         :param period: "1min"/"5min"/"day" 等（同 bars()）；另支持参数化 N 分钟
@@ -1229,6 +1347,9 @@ class TdxClient:
 
         与 minute_history() 的差异：走 MAC 通道（独立数据面），含均价线。
 
+        返回追加 ``asset_class`` 与 ``position``：期货（MAC EX）第 5 字段 = u32 持仓量
+        （逐分钟 OI），A 股/港股为 None；美股该字段是内部 ID 不输出。
+
         :param symbol: 点分式标准市场 symbol，如 "sh.600000"
         :param date: None=今天；"YYYY-MM-DD" / "YYYYMMDD" / 8 位整数
         """
@@ -1243,21 +1364,58 @@ class TdxClient:
         深度实测达 2000 年（26 年，远超 std 历史分笔的 2006 年末）；
         老数据（约 2015 前）trade_count 恒 0（当年未记录该字段）。
 
+        bs_flag 语义（2026-11-11 定案）：小值编码空间 {0,1,2,5,8}——**0=买（主动买）、
+        1=卖（主动卖）、2=中性、5=盘后段（15:05–15:29）属性、8=集合竞价委托**
+        （8 见 drop_auction_orders）。与 std ticks() 的 buyorsell **同编码空间**
+        （sh.600000 实测值域完全一致 {0,1,2,5}，同分钟对角验证 0↔0/1↔1/2↔2/5↔5 全对角；
+        0/1 方向偏置实锤：0 笔后涨 39.5% vs 跌 3.4%、1 笔后涨 3.7% vs 跌 39.9%）。
+        ETF 与个股同编码空间（510300 实测同构）。
+        ⚠️ 与 EX 市场（期货）编码不同——EX 侧 bs_flag = 方向码×10000+秒（见
+        mac_ex_ticks），勿跨市场套用。北交所个股 bs_flag 为 {0,1,2}（沪深子集；
+        5 缺失=北交所无盘后固定价格交易、8 在 MAC tick 成交序列不出现——9:25 开盘笔
+        bs=2 非 8，8 推测=竞价委托未成交不入库；MAC 通道有效代码段为 920 段，430/830
+        旧段全空）。
+        指数 {2,3} 是独立编码空间（2=聚合笔标记非方向码，涨/跌各 49.3% 无偏置；
+        3=开盘集合竞价撮合笔，09:25 每天恰 1 笔）。
+        trade_count 语义按品种类型分（2026-11-11 14 品种全景实测）：个股=成交笔数、
+        指数/ETF=均价×1000（同一套，非笔数）、北交所个股恒 0（数据缺失）。
+
+        解码列（2026-11-20 引入，同日晚间起原始 ``trade_count`` / ``bs_flag`` 不再输出）：
+        按品种类型输出 ``asset_class / bs_label / direction / bs_second / time_bs /
+        trade_count_kind / trades / avg_price / position_change / unknow_1 / unknow_2``——
+        个股得 ``trades``（成交笔数）、ETF 与指数得 ``avg_price``（trade_count÷1000；
+        注意 ETF 盘后固定价格段 bs_flag=5 该字段转为成交笔数，此时输出 ``trades``）、
+        北交所 ``trades`` 恒 0（数据缺失）；``direction`` ∈ {-1 卖, 0 中性, 1 买}，
+        盘后(5)/竞价委托(8)/指数聚合笔不编码方向（None）。解不出来的原始码值按自增编号
+        写入 ``unknow_1``（方向字段）/ ``unknow_2``（计数字段）。``unknow_bytes`` 为
+        整帧未被解析的字节（``"offset:length=hex"`` 片段，多段 ``;`` 分隔），便于回头调查
+        帧头/尾部。规则见 ``tdxpy.tick_fields``。
+
         :param symbol: 点分式标准市场 symbol，如 "sh.600000"
         :param date: None=今天；"YYYY-MM-DD" / "YYYYMMDD" / 8 位整数
         :param start: 起始偏移（0=最新一笔，向前翻页递减；单页 ≤1000）
         :param count: 条数（≤1000）
-        :param drop_auction_orders: True（默认）剔除集合竞价委托记录（bs_flag==8，
-                非成交、vol 为累计值，计入会虚高 Σvol 20%~160%，2026-11-04 吸收自
-                pytdxdata 0.6.5 实测）；过滤后行数可少于 count。False 保留原始记录
+        :param drop_auction_orders: True（默认）剔除集合竞价委托记录（已解码品种按
+                ``bs_label == "竞价委托"``；未解码品种按原始码值 8 兜底——小值空间口径，
+                期货/指数不适用），非成交、vol 为累计值，计入会虚高 Σvol 20%~160%
+                （2026-11-04 吸收自 pytdxdata 0.6.5 实测）；过滤后行数可少于 count。
+                False 保留原始记录
         """
         market_id, code = self._std_symbol(symbol)
         trade_date = normalize_date(date) if date is not None else 0
         rows = self._mac_call("get_mac_ticks", market_id, code, trade_date, start, count)
 
-        if drop_auction_orders and rows:
+        if not rows:
+            # 空结果补标准列（含解码列）：下游按列访问不 KeyError（与 ticks() 同约定）
+            return pd.DataFrame(columns=_MAC_TICK_COLS)
+
+        if drop_auction_orders:
             # 逐笔无自动翻页（单页调用），此处过滤不影响任何翻页终止语义
-            rows = [r for r in rows if r["bs_flag"] != _BS_AUCTION_ORDER]
+            # 2026-11-20：原始 bs_flag 不再输出，改按解码后的 bs_label 过滤；
+            # 未解码品种按原始码值 8 兜底（见 _is_auction_order）
+            rows = [r for r in rows if not _is_auction_order(r)]
+            if not rows:
+                return pd.DataFrame(columns=_MAC_TICK_COLS)
 
         return _rows_to_df(rows)
 
@@ -1265,7 +1423,7 @@ class TdxClient:
     # 港股/美股/全球指数/国内期货扩展行情；symbol 仅扩展市场（ExMarket id 空间）。
 
     def mac_ex_bars(self, symbol, period="day", start=0, count=700, adjust=None, times=None):
-        """MAC EX 通道 K 线（0x122E；港股/美股/指数/期货，含复权与 amount）。
+        """MAC EX 通道 K 线（0x122E；港股/美股/指数/期货，含复权与成交额/持仓量/结算价）。
 
         与 bars()/mac_bars() 的差异：走 MAC EX 服务器池（独立连接，0x2454 login
         会话 + 帧首字节 0x01）；symbol 仅扩展市场
@@ -1273,6 +1431,10 @@ class TdxClient:
         id 与 ExMarket 空间不通用，A 股请走 mac_bars/mac_minute/mac_ticks。
         实测深度：美股日线 ~6945 根（1999-03 起）、港股 ~3500 根（2012-07 起）、
         期货主力连续 ~3171 根（2013-09 起）；页上限 700。
+
+        字段分型（2026-11-20 TQ 官方对照）：期货第 5 字段 = 持仓量（``position``）、
+        第 7 = 结算价（``settlement``）、``amount`` 置 0；港股/美股第 5 = 成交额、
+        第 7 = 流通股本（``float_shares``，万股）；恒指第 7 字段为 0。
 
         :param symbol: 点分式 symbol，仅扩展市场（ex）
         :param period: "1min"/"5min"/"day" 等（同 bars()）；period="1min"+times=N
@@ -1287,6 +1449,9 @@ class TdxClient:
     def mac_ex_minute(self, symbol, date=None):
         """MAC EX 通道单日分时（0x122D；港股 330 点/期货 345 点含夜盘/含均价线）。
 
+        期货与期权追加 ``position``（逐分钟持仓量，期货末点 = 当日官方 VolInStock；
+        期权实测 50ETF 购 2800 = 30,608、HO 期权 = 21）；港股/美股该字段非行情数据（None）。
+
         :param symbol: 点分式 symbol，仅扩展市场（ex；std 请走 mac_minute）
         :param date: None=今天；"YYYY-MM-DD" / "YYYYMMDD" / 8 位整数
         """
@@ -1297,9 +1462,30 @@ class TdxClient:
     def mac_ex_ticks(self, symbol, date=None, start=0, count=1000):
         """MAC EX 通道逐笔成交（0x122F；美股/指数为分钟级聚合笔）。
 
-        ⚠️ 字段语义差异（2026-10-19 实测）：期货逐笔 bs_flag 出现 >10000 值、
-        trade_count 有 u32 环绕值——与 A 股方向语义不同，未定性前勿直接套用；
-        期货逐笔深度仅 ~1 个月；港股逐笔无数据（分时可用）。
+        ⚠️ 期货主连/加权（2026-11-11 实测 + bs_flag 语义定案）：symbol 须交易所前缀
+        （"上期所.CUL8"），"main." 前缀（市场 60）全空。**bs_flag = 方向码 × 10000 + 秒**：
+        `% 10000` = 秒 [0-59]（十进制取模，非位运算；与 std 秒位精确匹配 95.7%），`// 10000`
+        = 方向码（0=买 / 1=卖 / 2=中性，与 std direction 交叉纯度 86~94%）——即本通道
+        实际是秒级精度，只是秒藏在 bs_flag 低位而非 time 字段（time 的 second 恒 0）。
+        无开平性质/持仓字段——**期货 tick 首选 std ticks()**（EX 路由：direction/
+        natrue_name/zengcang 全有且 time 字段直接秒级）；深度 ~5-7 个月（滚动保留）；
+        退市合约全空（仅主连 L8/加权 L9 可查）。⚠️ A 股 MAC tick（std 市场）bs_flag
+        是小值 {0,1,2,5,8}（8=集合竞价委托），没有秒位（`%10000` 不是秒）——同一字段两市场编码不同。
+        trade_count 有符号 int32（2026-11-11 定案 = std zengcang 逐笔持仓变化，
+        负值散布全天各时段，与 std zengcang 逐笔精确匹配 98.99%）；港股逐笔无数据（分时可用）。
+        ⚠️ 跨市场覆盖（2026-11-11 14 品种全景）：bs_flag×10000+秒 编码**仅期货**
+        （跨五所成立）；美股/恒指 bs_flag 为小值方向码 {0,1,2}/{2}（分钟级聚合笔），
+        trade_count 恒 0（无持仓概念，字段空转）——勿跨市场套用 %10000 取秒。
+        小值空间语义（2026-11-11 定案）：0=买/1=卖/2=中性/5=盘后段/8=竞价委托，
+        与期货方向码 0/1/2 语义巧合一致（0买/1卖/2中性）。
+
+        解码列（2026-11-20 引入，同日晚间起原始 ``trade_count`` / ``bs_flag`` 不再输出）：
+        按 EX 市场分型输出 ``asset_class / bs_label / direction / bs_second / time_bs /
+        trade_count_kind / trades / avg_price / position_change / unknow_1 / unknow_2``——
+        期货得 ``direction``、``bs_second``（真实秒）、``time_bs`` 与
+        ``position_change``（= trade_count，持仓变化）；美股/港股/指数只解出小值方向码
+        （恒指 {2}=聚合笔），trade_count 恒 0 空转不出数值列；期权未定性，原始值按自增编号落
+        ``unknow_1`` / ``unknow_2``。``unknow_bytes`` 为整帧未解析字节（``"offset:length=hex"``）。
 
         :param symbol: 点分式 symbol，仅扩展市场（ex；std 请走 mac_ticks）
         :param date: None=今天；"YYYY-MM-DD" / "YYYYMMDD" / 8 位整数
@@ -1308,7 +1494,10 @@ class TdxClient:
         """
         market_id, code = self._ex_symbol(symbol)
         trade_date = normalize_date(date) if date is not None else 0
-        return _rows_to_df(self._mac_ex_call("get_ex_ticks", market_id, code, trade_date, start, count))
+        rows = self._mac_ex_call("get_ex_ticks", market_id, code, trade_date, start, count)
+        if not rows:
+            return pd.DataFrame(columns=_MAC_TICK_COLS)
+        return _rows_to_df(rows)
 
     def mac_boards(self, board_type=0, start=0, count=100):
         """A 股板块列表（0x1231 MAC 通道；板块 + 领涨股快照，2026-10-20 实测）。
@@ -1485,11 +1674,11 @@ class TdxClient:
                                 lambda r: (r.get("time"), r.get("price"), r.get("vol")),
                                 ctx=f"index_trade_stats({sym})")
                             for r in rows:
-                                if r.get("bs_flag") == _BS_AUCTION_ORDER:
+                                if _is_auction_order(r):
                                     continue  # 竞价委托 vol 为累计值（批次八教训），不计增量
                                 slot = agg.setdefault(str(r["time"])[:5], [0.0, 0])
                                 slot[0] += float(r["vol"])
-                                slot[1] += int(r["trade_count"])
+                                slot[1] += int(r.get("trades") or 0)
                             if len(rows) < 1000:
                                 break
                             pos += len(rows)
@@ -1514,7 +1703,7 @@ class TdxClient:
             logger.warning(f"index_trade_stats({index}): {len(failed)}/{len(symbols)} 只成分逐笔失败"
                            f"（前 3：{failed[:3]}）")
         if not merged:
-            return _rows_to_df([])
+            return pd.DataFrame(columns=["minute", "vol", "trade_count", "cum_vol", "cum_trades"])
         rows = [(k, v[0], v[1]) for k, v in sorted(merged.items())]
         out = pd.DataFrame(rows, columns=["minute", "vol", "trade_count"])
         out["cum_vol"] = out["vol"].cumsum()
@@ -1572,6 +1761,9 @@ class TdxClient:
     def mac_snapshot(self, symbol):
         """个股特征快照（0x122A MAC 通道；OHLC/量额同 std 口径，另含内外盘/activity）。
 
+        ``unknow_bytes`` 列 = 整帧未被解析的字节（``"offset:length=hex"`` 片段，多段
+        ``;`` 分隔）；0x122A 当前为头部 0-7 / 76-95 与尾部 148 之后的 68B。
+
         :param symbol: 标准市场 symbol（sh.600000 / sz.000001）
         """
         market_id, code = self._std_symbol(symbol)
@@ -1620,6 +1812,95 @@ class TdxClient:
         if not frames:
             return _rows_to_df([])
         return pd.concat(frames, ignore_index=True, sort=False)
+
+    def subscribe(
+        self,
+        codes,
+        callback,
+        *,
+        timeout=0.5,
+        reactivate_interval=7.0,
+        on_error=None,
+        filter_codes=True,
+    ):
+        """实时行情订阅推送（0x0547 增量刷新 + 服务端主动推送）。
+
+        使用**独立连接**（不占门面四连接池），订阅期间该连接独占，
+        close() 时自动断开。仅标准市场（sh/sz/bj——A 股三板/ETF/转债/B股/
+        逆回购/指数）；EX 扩展市场协议级不支持增量订阅（2026-11-10 实测）。
+
+        :param codes: 点分式 symbol 列表（"sh.600000"/"sz.000001"/"bj.920002"），
+            去重后 ≤100 只（单连接组上限，更多请多门面实例订阅）
+        :param callback: 每条刷新记录回调一次，参数为 OrderedDict
+            （code/price/五档/servertime/update_time_raw 等）
+        :param timeout: 单次推送轮询超时（秒），默认 0.5
+        :param reactivate_interval: 游标续期间隔（秒），默认 7；None 禁用
+            （禁用后服务端可能停推）
+        :param on_error: 轮询/续期/回调异常兜底；未设置时异常上抛
+        :param filter_codes: 只派发订阅清单内的记录（默认 True）
+        :return: :class:`~tdxpy.subscription.QuoteSubscription` 句柄——
+            ``activate()`` 首刷基线 → ``run()`` 阻塞接收（或循环 ``run_once()``）；
+            stop() 后 close() 释放
+
+        用法::
+
+            sub = client.subscribe(["sh.600000", "sz.000001"], on_quote)
+            sub.run()   # 阻塞接收，Ctrl+C / sub.stop() 退出
+        """
+        from tdxpy.hq import TdxHq_API
+        from tdxpy.subscription import QuoteSubscription
+
+        # 点分式 → (market, code) 对
+        pairs = []
+        for item in codes if isinstance(codes, (list, tuple)) else [codes]:
+            if isinstance(item, str):
+                kind, market_id, code = _parse_symbol(item)
+                if kind != "std":
+                    raise ValueError(
+                        f"订阅仅支持标准市场（sh/sz/bj），收到扩展市场 {item!r}——"
+                        "EX 协议级无增量订阅命令（2026-11-10 实测）"
+                    )
+                pairs.append((market_id, code))
+            else:
+                market_id, code = item
+                pairs.append((int(market_id), str(code)))
+
+        with self._lock:
+            if self._host is None:
+                self._host, self._port = self._pick(self.STD_SERVERS, 2.0)
+        # _pick（43 台并发探测可达数秒）与 connect 均在锁外执行，避免阻塞门面其他通道；
+        # 锁只保护 _host 缓存的检查-写入。连接失败时重选服务器（主连接宕机场景）
+        last_error = None
+        for attempt_servers in (None, self.STD_SERVERS):
+            host, port = (
+                (self._host, self._port)
+                if attempt_servers is None
+                else self._pick(attempt_servers, 2.0)
+            )
+            api = TdxHq_API(heartbeat=False, raise_exception=True)
+            if api.connect(host, port, time_out=self._timeout):
+                break
+            last_error = f"无法连接标准市场 {host}:{port}"
+            api.disconnect()
+        else:
+            raise TdxConnectionError(last_error or "订阅连接失败")
+
+        # 连接已建立（独占，不占四池）：构造 QuoteSubscription 时若参数校验失败
+        # （如非法代码），必须自己关掉这条连接——句柄还没交给调用方，没人能替它关。
+        try:
+            return QuoteSubscription(
+                api,
+                pairs,
+                callback,
+                timeout=timeout,
+                reactivate_interval=reactivate_interval,
+                on_error=on_error,
+                filter_codes=filter_codes,
+                owns_api=True,
+            )
+        except Exception:
+            api.disconnect()
+            raise
 
     def xdxr(self, symbol):
         """除权除息事件历史（分红/送股/配股/股本变动）。仅标准市场。

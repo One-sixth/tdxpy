@@ -5,12 +5,14 @@ from collections import OrderedDict
 from tdxpy.helper import get_datetime
 from tdxpy.parser.base import BaseParser
 
-#: 权益类 EX 市场（28B 记录第 5 字段 = float 成交额；2026-11-04 吸收自 pytdxdata 0.7.0 实测）：
-#: 港股主板 31 / 香港创业板 48 / 香港基金 49 / 新三板 44 / 美股 74。
-#: 自检恒等式：amount/(close×trade) ≈ 100.0（港股主板/基金 vol 单位=手）或 ≈ 1.0
-#: （创业板/新三板/美股 vol 单位=股）。其余市场（期货/期权类）第 5 字段 = int 持仓量。
-#: UK_STOCK=75 为 tdxpy 独有登记（pytdxdata 未覆盖），未列入，暂按期货类解析待实测定性。
-_AMOUNT_MARKETS = frozenset({31, 48, 49, 44, 74})
+#: 权益类 EX 市场（28B 记录第 5 字段 = float 成交额）：港股主板 31 / 香港创业板 48 /
+#: 香港基金 49 / 新三板 44 / 美股 74；2026-11-20 恒等式补测新增 德国股票 73 / 新加坡股票 78 /
+#: 英国股票 75 / B股转H股 43 / 香港债券 22（float 重解释后 amount/(close×trade) 实测
+#: 0.99~1.02：de.SAP/de.SIE/sg.D05/sg.O39/us.MSFT ≈1.0、uk.HSBA/VOD/BP./AZN ≈1.005、
+#: hk.04273/04286/04701 ≈1.0、43.299601 ≈1.0；港股主板/基金 vol 单位=手，恒等式 ×100）。
+#: 其余市场（期货/期权/指数类）第 5 字段 = int 持仓量。港股暗盘 98 无数据未验证不登记。
+#: 未登记市场保持期货分支（position=int），新增市场须先做恒等式实测再加。
+_AMOUNT_MARKETS = frozenset({31, 48, 49, 44, 74, 73, 78, 75, 43, 22})
 
 
 class GetInstrumentBars(BaseParser):

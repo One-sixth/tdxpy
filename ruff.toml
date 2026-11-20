@@ -1,0 +1,12 @@
+# ruff 配置：只开「会出错」的规则，不做风格整形。
+# 用法：python -m ruff check tdxpy tests tools
+# 说明：B904（except 内 raise 未带 from）在测试里是 skip 守卫，属正常写法，故按目录忽略。
+target-version = "py38"
+line-length = 120
+
+[lint]
+select = ["F", "E9", "B"]
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+"tests/*" = ["B904"]

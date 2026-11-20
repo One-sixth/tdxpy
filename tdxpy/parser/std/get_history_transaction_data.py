@@ -1,10 +1,11 @@
 # cython: language_level=3
 import struct
-from collections import OrderedDict
 
+from tdxpy.frame_residue import residue_hex
 from tdxpy.helper import get_price, get_security_coefficient, get_time
 from tdxpy.parser.base import BaseParser
 from tdxpy.logger import logger
+from tdxpy.tick_fields import build_std_tick_row, classify_std_asset
 
 
 class GetHistoryTransactionData(BaseParser):
@@ -26,6 +27,8 @@ class GetHistoryTransactionData(BaseParser):
         # 同 get_minute_time_data 的历史 bug 修法——原写法硬编码 /100（A 股 0.01），
         # ETF(0.001)/转债(0.0001) 分笔价格被放大 10/100 倍。
         self.coefficient = get_security_coefficient(market=market, code=code)
+        self.market = market
+        self.code = code
 
         if type(code) is str:
             code = code.encode("utf-8")
@@ -57,6 +60,7 @@ class GetHistoryTransactionData(BaseParser):
         # skip 4 bytes
         pos += 4
         last_price = 0
+        asset_class = classify_std_asset(getattr(self, "market", None), getattr(self, "code", None))
 
         for _ in range(num):
             hour, minute, pos = get_time(body_buf, pos)  # noqa
@@ -69,16 +73,15 @@ class GetHistoryTransactionData(BaseParser):
 
             last_price = last_price + price_raw
 
-            tick = OrderedDict(
-                [
-                    ("time", "%02d:%02d" % (hour, minute)),
-                    ("price", float(last_price) * self.coefficient),
-                    ("vol", vol),
-                    ("buyorsell", buy_or_sell),
-                ]
+            tick = build_std_tick_row(
+                hour, minute, float(last_price) * self.coefficient, vol, asset_class, buy_or_sell,
             )
-
-            logger.debug(f'tick => {tick}')
             ticks.append(tick)
+
+        # 帧内未解析字节（2B 笔数已消费、2-5 的 4B 间隔未解、记录区之后的尾巴）
+        residue = residue_hex(body_buf, [(0, 2), (6, pos)])
+        self.unknow_bytes = residue
+        for tick in ticks:
+            tick["unknow_bytes"] = residue
 
         return ticks

@@ -36,14 +36,16 @@
 0x122A 个股特征快照
   请求 40B：``<H22sI12x``（market, code, 1）。
   响应：头 8B + @8 ``<H22s44s``（market/code22/name44）+ @96
-  ``<III6fIfII``（date yyyymmdd / time HHMMSS / activity 笔数? /
+  ``<III6fIfII``（date yyyymmdd / time HHMMSS / activity 快照笔数=官方 ItemNum /
   pre_close/open/high/low/close/momentum 共 6f / vol <I / amount <f /
-  in_vol 内盘 <I / out_vol 外盘 <I）+ @148 起 68B 尾部未定不出。
-  000001 全字段与 std quotes 交叉验证逐值一致；momentum 实测 0 待定性。
+  in_vol 内盘 <I / out_vol 外盘 <I）+ @148 起 68B 尾部未定（不作字段，落 unknow_bytes）。
+  000001 全字段与 std quotes 交叉验证逐值一致；activity 与官方 ItemNum 10 只股票逐值
+  相等（2026-11-20）；momentum 收盘后恒 0，盘中语义待验（暂按原样输出）。
 """
 import struct
 from collections import OrderedDict
 
+from tdxpy.frame_residue import residue_hex
 from tdxpy.logger import logger
 from tdxpy.parser.base import BaseParser
 from tdxpy.parser.mac._frame import build_ex_frame
@@ -56,7 +58,8 @@ from tdxpy.parser.mac._frame import build_mac_frame
 #: 默认请求字段位（0x00 昨收 0x01 开 0x02 高 0x03 低 0x04 收 0x05 量 0x06 量比 0x07 额）
 MEMBER_BASIC_BITS = (0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07)
 
-#: 位图字段名表（已验证 8 位；未知位输出 field_0xNN）
+#: 位图字段名表（0x00-0x07 为 2026-10 基线；0x08-0x2D 为 2026-11-20 与 TQ 官方
+#: 快照/基础信息/更多信息逐值对照定案，5 只股票交叉验证）。未列出的位输出 field_0xNN。
 _MEMBER_FIELD_NAMES = {
     0x00: "pre_close",
     0x01: "open",
@@ -66,6 +69,29 @@ _MEMBER_FIELD_NAMES = {
     0x05: "vol",
     0x06: "volume_ratio",
     0x07: "amount",
+    # 盘口 / 股本 / 估值
+    0x08: "inside_vol",          # 内盘（手）——官方 Inside
+    0x09: "outside_vol",         # 外盘（手）——官方 Outside
+    0x0A: "total_shares",        # 总股本（万股）——官方 J_zgb（float，非 u32！）
+    0x0B: "float_shares",        # 流通股本（万股）——官方 ActiveCapital
+    0x0D: "bvps",                # 每股净资产——官方 J_mgjzc
+    0x0F: "market_cap",          # 总市值（元，实时 = 现价×总股本）
+    0x10: "dynamic_pe",          # 动态市盈率——官方 DynaPE
+    0x11: "bid1",                # 买一价
+    0x12: "ask1",                # 卖一价
+    0x13: "quote_date",          # 行情日期 yyyymmdd（u32）
+    0x14: "quote_time",          # 行情时间 HHMMSS（u32）
+    0x17: "zangsu",              # 涨速（%）——官方 Zangsu
+    0x18: "bid1_vol",            # 买一量（手，u32）
+    0x19: "ask1_vol",            # 卖一量（手，u32）
+    0x1A: "now_vol",             # 现手（u32）——官方 NowVol
+    0x1B: "turnover_rate",       # 换手率（%）——官方 fHSL
+    0x20: "limit_up",            # 涨停价——官方 ZTPrice
+    0x21: "limit_down",          # 跌停价——官方 DTPrice
+    0x26: "avg_price",           # 均价——官方 Average
+    0x29: "net_profit",          # 净利润（万元）——官方 J_jly
+    0x2A: "revenue",             # 营业收入（万元）——官方 J_yysy
+    0x2D: "free_float_shares",   # 自由流通股本（万股）——官方 FreeLtgb
 }
 
 _ROW = struct.Struct("<H22s44s")
@@ -92,8 +118,12 @@ def convert_board_code(code):
 
 
 def _field_fmt(bit):
-    """按位返回字段解析格式（量类 u32，其余 f32；0x2E 有符号——参考规则）。"""
-    if bit in (0x05, 0x08, 0x09, 0x0A, 0x0B, 0x13, 0x14, 0x15, 0x18, 0x19, 0x1A):
+    """按位返回字段解析格式（量类/日期时间 u32，其余 f32；0x2E 有符号）。
+
+    ⚠️ 0x0A/0x0B 曾是 u32（参考实现猜测）——实测为 **float 股本（万股）**：按 u32 读会
+    得到 1.24e9 量级整数（实为 float 位型），2026-11-20 TQ 官方对照后改回 float。
+    """
+    if bit in (0x05, 0x08, 0x09, 0x13, 0x14, 0x15, 0x18, 0x19, 0x1A):
         return "<I"
     if bit == 0x2E:
         return "<i"
@@ -341,7 +371,11 @@ _SNAP_BODY = struct.Struct("<III6fIfII")  # date/time/activity + 6f(pre..momentu
 
 
 class MacSymbolInfoCmd(BaseParser):
-    """个股特征快照（0x122A；OHLC/量额与 std quotes 交叉验证一致，另含内外盘与 activity）。"""
+    """个股特征快照（0x122A；OHLC/量额与 std quotes 交叉验证一致，另含内外盘与 activity）。
+
+    ``activity`` = **快照笔数**（官方 ItemNum，2026-11-20 10 只股票逐值相等）；
+    ``momentum`` 收盘后恒 0，盘中语义待验。
+    """
 
     def setParams(self, market, code):
         """
@@ -360,6 +394,8 @@ class MacSymbolInfoCmd(BaseParser):
         market, code_b, name_b = _SNAP_HEAD.unpack_from(body, 8)
         (date, t, activity, pre, opn, high, low, close, momentum,
          vol, amount, in_vol, out_vol) = _SNAP_BODY.unpack_from(body, 96)
+        residue = residue_hex(body, [(8, 76), (96, 148)])
+        self.unknow_bytes = residue
         return [OrderedDict([
             ("market", market),
             ("code", code_b.decode("gbk", "replace").rstrip("\x00")),
@@ -377,6 +413,7 @@ class MacSymbolInfoCmd(BaseParser):
             ("amount", round(float(amount), 2)),
             ("in_vol", int(in_vol)),
             ("out_vol", int(out_vol)),
+            ("unknow_bytes", residue),
         ])]
 
 

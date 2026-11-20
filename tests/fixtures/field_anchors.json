@@ -1,0 +1,653 @@
+{
+  "note": "字段语义锚点：由 tools/gen_field_anchors.py 生成；数值变化=协议或数据定义变了，先复测再改基线",
+  "decode": [
+    {
+      "id": "stock_bs0_buy",
+      "asset_class": "stock",
+      "bs_flag": 0,
+      "trade_count": 5,
+      "ex_channel": false,
+      "hour": 10,
+      "minute": 30,
+      "expect": {
+        "asset_class": "stock",
+        "bs_label": "买",
+        "direction": 1,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "trades",
+        "trades": 5,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "stock_bs1_sell",
+      "asset_class": "stock",
+      "bs_flag": 1,
+      "trade_count": 12,
+      "ex_channel": false,
+      "hour": 10,
+      "minute": 30,
+      "expect": {
+        "asset_class": "stock",
+        "bs_label": "卖",
+        "direction": -1,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "trades",
+        "trades": 12,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "stock_bs2_neutral",
+      "asset_class": "stock",
+      "bs_flag": 2,
+      "trade_count": 0,
+      "ex_channel": false,
+      "hour": 10,
+      "minute": 30,
+      "expect": {
+        "asset_class": "stock",
+        "bs_label": "中性",
+        "direction": 0,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "trades",
+        "trades": 0,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "stock_bs5_after_hours",
+      "asset_class": "stock",
+      "bs_flag": 5,
+      "trade_count": 3,
+      "ex_channel": false,
+      "hour": 15,
+      "minute": 10,
+      "expect": {
+        "asset_class": "stock",
+        "bs_label": "盘后",
+        "direction": null,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "trades",
+        "trades": 3,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "stock_bs8_auction_order",
+      "asset_class": "stock",
+      "bs_flag": 8,
+      "trade_count": 0,
+      "ex_channel": false,
+      "hour": 9,
+      "minute": 25,
+      "expect": {
+        "asset_class": "stock",
+        "bs_label": "竞价委托",
+        "direction": null,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "trades",
+        "trades": 0,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "fund_continuous_avg",
+      "asset_class": "fund",
+      "bs_flag": 0,
+      "trade_count": 4059,
+      "ex_channel": false,
+      "hour": 10,
+      "minute": 30,
+      "expect": {
+        "asset_class": "fund",
+        "bs_label": "买",
+        "direction": 1,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "avg_price",
+        "trades": null,
+        "avg_price": 4.059,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "fund_after_hours_trades",
+      "asset_class": "fund",
+      "bs_flag": 5,
+      "trade_count": 7,
+      "ex_channel": false,
+      "hour": 15,
+      "minute": 10,
+      "expect": {
+        "asset_class": "fund",
+        "bs_label": "盘后",
+        "direction": null,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "trades",
+        "trades": 7,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "index_aggregate",
+      "asset_class": "index",
+      "bs_flag": 2,
+      "trade_count": 3515683,
+      "ex_channel": false,
+      "hour": 10,
+      "minute": 30,
+      "expect": {
+        "asset_class": "index",
+        "bs_label": "聚合笔",
+        "direction": null,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "avg_price",
+        "trades": null,
+        "avg_price": 3515.683,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "index_open_auction",
+      "asset_class": "index",
+      "bs_flag": 3,
+      "trade_count": 3500000,
+      "ex_channel": false,
+      "hour": 9,
+      "minute": 25,
+      "expect": {
+        "asset_class": "index",
+        "bs_label": "开盘竞价",
+        "direction": null,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "avg_price",
+        "trades": null,
+        "avg_price": 3500.0,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "bond_bs0_buy",
+      "asset_class": "bond",
+      "bs_flag": 0,
+      "trade_count": 3,
+      "ex_channel": false,
+      "hour": 14,
+      "minute": 59,
+      "expect": {
+        "asset_class": "bond",
+        "bs_label": "买",
+        "direction": 1,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "trades",
+        "trades": 3,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "bond_bs1_sell",
+      "asset_class": "bond",
+      "bs_flag": 1,
+      "trade_count": 1,
+      "ex_channel": false,
+      "hour": 15,
+      "minute": 29,
+      "expect": {
+        "asset_class": "bond",
+        "bs_label": "卖",
+        "direction": -1,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "trades",
+        "trades": 1,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "preferred_unknown",
+      "asset_class": "preferred",
+      "bs_flag": 0,
+      "trade_count": 4,
+      "ex_channel": false,
+      "hour": 10,
+      "minute": 0,
+      "expect": {
+        "asset_class": "preferred",
+        "bs_label": null,
+        "direction": null,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": null,
+        "trades": null,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": 0,
+        "unknow_2": 4
+      }
+    },
+    {
+      "id": "option_unknown",
+      "asset_class": "option",
+      "bs_flag": 0,
+      "trade_count": 4,
+      "ex_channel": false,
+      "hour": 10,
+      "minute": 0,
+      "expect": {
+        "asset_class": "option",
+        "bs_label": null,
+        "direction": null,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": null,
+        "trades": null,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": 0,
+        "unknow_2": 4
+      }
+    },
+    {
+      "id": "futures_code0_buy_05s",
+      "asset_class": "futures",
+      "bs_flag": 5,
+      "trade_count": 12,
+      "ex_channel": true,
+      "hour": 10,
+      "minute": 30,
+      "expect": {
+        "asset_class": "futures",
+        "bs_label": "买",
+        "direction": 1,
+        "bs_second": 5,
+        "time_bs": "10:30:05",
+        "trade_count_kind": "position_change",
+        "trades": null,
+        "avg_price": null,
+        "position_change": 12,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "futures_code1_sell_05s",
+      "asset_class": "futures",
+      "bs_flag": 10005,
+      "trade_count": 12,
+      "ex_channel": true,
+      "hour": 10,
+      "minute": 30,
+      "expect": {
+        "asset_class": "futures",
+        "bs_label": "卖",
+        "direction": -1,
+        "bs_second": 5,
+        "time_bs": "10:30:05",
+        "trade_count_kind": "position_change",
+        "trades": null,
+        "avg_price": null,
+        "position_change": 12,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "futures_code2_neutral_59s",
+      "asset_class": "futures",
+      "bs_flag": 20059,
+      "trade_count": -3,
+      "ex_channel": true,
+      "hour": 10,
+      "minute": 30,
+      "expect": {
+        "asset_class": "futures",
+        "bs_label": "中性",
+        "direction": 0,
+        "bs_second": 59,
+        "time_bs": "10:30:59",
+        "trade_count_kind": "position_change",
+        "trades": null,
+        "avg_price": null,
+        "position_change": -3,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "futures_second_out_of_range",
+      "asset_class": "futures",
+      "bs_flag": 10061,
+      "trade_count": 1,
+      "ex_channel": true,
+      "hour": 10,
+      "minute": 30,
+      "expect": {
+        "asset_class": "futures",
+        "bs_label": "卖",
+        "direction": -1,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": "position_change",
+        "trades": null,
+        "avg_price": null,
+        "position_change": 1,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "ex_stock_zero",
+      "asset_class": "stock",
+      "bs_flag": 0,
+      "trade_count": 0,
+      "ex_channel": true,
+      "hour": 22,
+      "minute": 0,
+      "expect": {
+        "asset_class": "stock",
+        "bs_label": "买",
+        "direction": 1,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": null,
+        "trades": null,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": null
+      }
+    },
+    {
+      "id": "ex_stock_nonzero",
+      "asset_class": "stock",
+      "bs_flag": 1,
+      "trade_count": 7,
+      "ex_channel": true,
+      "hour": 22,
+      "minute": 0,
+      "expect": {
+        "asset_class": "stock",
+        "bs_label": "卖",
+        "direction": -1,
+        "bs_second": null,
+        "time_bs": null,
+        "trade_count_kind": null,
+        "trades": null,
+        "avg_price": null,
+        "position_change": null,
+        "unknow_1": null,
+        "unknow_2": 7
+      }
+    }
+  ],
+  "online": [
+    {
+      "id": "mac_ticks_bond_cb",
+      "call": "mac_ticks",
+      "args": [
+        "sh.113692"
+      ],
+      "kwargs": {
+        "date": "20261119",
+        "count": 3
+      },
+      "row": 0,
+      "nrows": 3,
+      "expect": {
+        "asset_class": "bond",
+        "trade_count_kind": "trades"
+      },
+      "contains": {
+        "unknow_bytes": "0:29"
+      }
+    },
+    {
+      "id": "mac_ticks_bond_gz",
+      "call": "mac_ticks",
+      "args": [
+        "sh.019547"
+      ],
+      "kwargs": {
+        "date": "20261119",
+        "count": 3
+      },
+      "row": 0,
+      "nrows": 3,
+      "expect": {
+        "asset_class": "bond",
+        "trade_count_kind": "trades"
+      },
+      "contains": {}
+    },
+    {
+      "id": "mac_ticks_etf_after_hours",
+      "call": "mac_ticks",
+      "args": [
+        "sh.510300"
+      ],
+      "kwargs": {
+        "date": "20261119",
+        "count": 3
+      },
+      "row": 0,
+      "nrows": 3,
+      "expect": {
+        "asset_class": "fund",
+        "bs_label": "盘后",
+        "trade_count_kind": "trades"
+      },
+      "contains": {}
+    },
+    {
+      "id": "mac_ticks_index_aggregate",
+      "call": "mac_ticks",
+      "args": [
+        "sh.000001"
+      ],
+      "kwargs": {
+        "date": "20261119",
+        "count": 3
+      },
+      "row": 0,
+      "nrows": 3,
+      "expect": {
+        "asset_class": "index",
+        "bs_label": "聚合笔",
+        "trade_count_kind": "avg_price"
+      },
+      "contains": {}
+    },
+    {
+      "id": "mac_ticks_stock",
+      "call": "mac_ticks",
+      "args": [
+        "sh.600000"
+      ],
+      "kwargs": {
+        "date": "20261119",
+        "count": 3
+      },
+      "row": 0,
+      "nrows": 3,
+      "expect": {
+        "asset_class": "stock",
+        "trade_count_kind": "trades"
+      },
+      "contains": {
+        "unknow_bytes": "0:29"
+      }
+    },
+    {
+      "id": "std_ticks_stock",
+      "call": "ticks",
+      "args": [
+        "sh.600000"
+      ],
+      "kwargs": {
+        "date": "20261119",
+        "all": false
+      },
+      "row": 0,
+      "nrows": null,
+      "expect": {
+        "asset_class": "stock"
+      },
+      "contains": {
+        "unknow_bytes": "2:4="
+      }
+    },
+    {
+      "id": "std_ticks_bond",
+      "call": "ticks",
+      "args": [
+        "sh.113692"
+      ],
+      "kwargs": {
+        "date": "20261119",
+        "all": false
+      },
+      "row": 0,
+      "nrows": null,
+      "expect": {
+        "asset_class": "bond"
+      },
+      "contains": {}
+    },
+    {
+      "id": "mac_ex_ticks_us",
+      "call": "mac_ex_ticks",
+      "args": [
+        "us.AAPL"
+      ],
+      "kwargs": {
+        "date": "20261119",
+        "count": 3
+      },
+      "row": 0,
+      "nrows": 3,
+      "expect": {
+        "asset_class": "stock",
+        "trade_count_kind": null
+      },
+      "contains": {}
+    },
+    {
+      "id": "mac_ex_ticks_futures",
+      "call": "mac_ex_ticks",
+      "args": [
+        "上期所.CUL8"
+      ],
+      "kwargs": {
+        "date": "20261119",
+        "count": 3
+      },
+      "row": 0,
+      "nrows": 3,
+      "expect": {
+        "asset_class": "futures",
+        "trade_count_kind": "position_change"
+      },
+      "contains": {}
+    },
+    {
+      "id": "mac_ex_minute_futures",
+      "call": "mac_ex_minute",
+      "args": [
+        "上期所.CUL8"
+      ],
+      "kwargs": {
+        "date": "20261119"
+      },
+      "row": 0,
+      "nrows": null,
+      "expect": {
+        "asset_class": "futures"
+      },
+      "contains": {}
+    },
+    {
+      "id": "mac_minute_index",
+      "call": "mac_minute",
+      "args": [
+        "sh.000001"
+      ],
+      "kwargs": {
+        "date": "20261119"
+      },
+      "row": 0,
+      "nrows": null,
+      "expect": {
+        "asset_class": "index",
+        "position": null
+      },
+      "contains": {}
+    }
+  ],
+  "identities": [
+    {
+      "id": "ex_equity_amount_identity",
+      "kind": "amount_ratio",
+      "symbol": "de.SAP",
+      "date": "20261119",
+      "tol": 0.05
+    },
+    {
+      "id": "delisted_prev_close_chain",
+      "kind": "prev_close_chain",
+      "symbol": "sh.600001",
+      "count": 5
+    },
+    {
+      "id": "delisted_prev_close_states",
+      "kind": "prev_close_states",
+      "symbol": "sh.600087",
+      "count": 800
+    },
+    {
+      "id": "std_mac_tick_same_source",
+      "kind": "std_mac_vol",
+      "symbol": "sh.600000",
+      "date": "20261119"
+    }
+  ]
+}

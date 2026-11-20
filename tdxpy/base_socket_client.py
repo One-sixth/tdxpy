@@ -45,7 +45,7 @@ def last_ack_time(func):
             # 这两个已在 parser/_call_with_retry 完成语义转换，直接透传（保持 original_exception 链）
             raise
         except (TypeError, ValueError) as e:
-            raise ValidationException(*e.args)
+            raise ValidationException(*e.args) from e
         except Exception as e:
             # logger.exception(e)
             logger.debug(f"hit exception on req exception is {e}")
@@ -53,7 +53,7 @@ def last_ack_time(func):
             if self.raise_exception:
                 to_raise = TdxFunctionCallError("calling function error")
                 to_raise.original_exception = e
-                raise to_raise
+                raise to_raise from e
 
         return None
 
@@ -162,13 +162,13 @@ class BaseSocketClient:
             logger.debug("connection expired")
 
             if self.raise_exception:
-                raise TdxConnectionError("connection timeout error")
+                raise TdxConnectionError("connection timeout error") from None
 
             return False
         except Exception as e:  # noqa
             logger.debug(f"connection {e}")
             if self.raise_exception:
-                raise TdxConnectionError("other errors")
+                raise TdxConnectionError("other errors") from e
 
             return False
 
@@ -210,7 +210,7 @@ class BaseSocketClient:
             except Exception as e:
                 logger.debug(f"disconnect err: {e}")
                 if self.raise_exception:
-                    raise TdxConnectionError(f"disconnect err: {e}")
+                    raise TdxConnectionError(f"disconnect err: {e}") from e
             finally:
                 self.client = None
 

@@ -230,8 +230,13 @@ class TestExTicksParse(unittest.TestCase):
         self.assertAlmostEqual(t["vol"], 30319.0, places=3)
 
     def test_minute_aggregate_semantics(self):
-        """美股/指数逐笔为分钟级聚合（trade_count=0 与 A 股秒级笔的差异点）。"""
-        self.assertEqual(self.rows[0]["trade_count"], 0)
+        """美股/指数逐笔为分钟级聚合（trade_count=0 与 A 股秒级笔的差异点）。
+
+        2026-11-20 起原始 trade_count 不再输出：美股/指数属「已知空转」，解不出数值列，
+        也不落 unknow 列。
+        """
+        self.assertIsNone(self.rows[0]["trade_count_kind"])
+        self.assertIsNone(self.rows[0]["unknow_2"])
 
 
 class TestMacExFacadeGuard(unittest.TestCase):
@@ -302,8 +307,9 @@ class TestOnline(unittest.TestCase):
 class TestMacExTicksNoFilter(unittest.TestCase):
     """mac_ex_ticks 不做竞价委托过滤的防线（2026-11-05）。
 
-    文档明确宣称的行为：EX 侧 bs_flag/trade_count 语义未定性（期货 bs_flag>10000），
-    不套用 A 股"bs_flag=8 竞价委托"过滤——防止未来误加过滤。
+    文档明确宣称的行为：EX 侧 bs_flag 用「方向码×10000+秒」**十进制**编码（期货 bs_flag>10000，
+    `% 10000`=秒、`// 10000`=方向码 0买/1卖/2中性，非位运算；2026-11-20 按十进制取模定案），与 A 股小值方向码
+    {0,1,2,5,8} 不同编码空间，不套用 A 股"bs_flag=8 竞价委托"过滤——防止未来误加过滤。
     """
 
     def _make_client(self, rows):
@@ -314,15 +320,20 @@ class TestMacExTicksNoFilter(unittest.TestCase):
         return c
 
     def test_bs_flag_8_kept_on_ex_channel(self):
-        from tdxpy.client import TdxClient
 
+        # 用现行语义列构造（旧列 trade_count/bs_flag 已不再输出，用它会让断言恒真而空转）
         rows = [
-            {"time": "22:30:00", "price": 352.5, "vol": 100.0, "trade_count": 0, "bs_flag": 8},
-            {"time": "22:31:00", "price": 352.6, "vol": 50.0, "trade_count": 0, "bs_flag": 1},
+            {"time": "22:30:00", "price": 352.5, "vol": 100.0,
+             "asset_class": "stock", "bs_label": "竞价委托", "direction": None,
+             "unknow_1": 8, "unknow_2": 0},
+            {"time": "22:31:00", "price": 352.6, "vol": 50.0,
+             "asset_class": "stock", "bs_label": "卖", "direction": -1,
+             "unknow_1": None, "unknow_2": 0},
         ]
         c = self._make_client(rows)
         df = c.mac_ex_ticks("us.AAPL")
-        self.assertEqual(len(df), 2)  # EX 通道不过滤：bs_flag=8 保留
+        self.assertEqual(len(df), 2)  # EX 通道不过滤：bs_label=竞价委托 的记录保留
+        self.assertEqual(list(df["bs_label"]), ["竞价委托", "卖"])
 
 
 

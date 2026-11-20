@@ -332,7 +332,8 @@ def probe_std(host: str, port: int, timeout: float = 4.0) -> dict:
     # Phase3 深度
     for cat, label, cap, size in [(4, "day", 60, 800), (0, "min5", 120, 800), (7, "min1", 200, 800)]:
         try:
-            out["depth"][label] = max_valid_page(lambda p, c=cat: api.get_security_bars(c, 1, "600000", p * size, size), size, cap)
+            out["depth"][label] = max_valid_page(
+                lambda p, c=cat, s=size: api.get_security_bars(c, 1, "600000", p * s, s), size, cap)
         except Exception as e:
             out["errors"].append(f"{label}: {type(e).__name__}")
 

@@ -169,7 +169,7 @@ c.bars_range("zce.APL8", start_date="2020-01-22", end_date="2020-01-22")   # 单
 ### minute / minute_history —— 分时
 
 ```python
-c.minute(symbol)                              # 当日 240 点（非交易时段返回空属正常）
+c.minute(symbol)                              # 当日 240 点（盘中返回已走分钟数；非交易时段返回空属正常；指数已支持）
 c.minute_history(symbol, date="2020-01-02")   # 指定交易日，date 缺省=今天
 ```
 
@@ -184,14 +184,16 @@ c.ticks(symbol, date=None, all=True)   # date 缺省=今天（走历史分笔接
 ```
 
 返回列分市场：
-- **std**: `time(HH:MM) / price / vol / buyorsell`（buyorsell 实测值域 1/2/3/5，官方语义待考证——文档旧说"0=买 1=卖 2=中性"与实测不符）
-- **ex**: `date(datetime) / hour / minute / price / volume / zengcang / natrue_name / nature_name / direction / nature`
+- **std**: `time(HH:MM) / price / vol` + 解码列（`asset_class / bs_label / direction / bs_second / time_bs / trade_count_kind / trades / avg_price / position_change / unknow_1 / unknow_2 / unknow_bytes`）——原始 `buyorsell` 不再输出（2026-11-20），方向看 `bs_label`/`direction`
+- **ex**: `date(datetime) / hour / minute / price / volume / zengcang / natrue_name / nature_name / direction / nature / nature_mark / nature_value / unknow_bytes`（`nature` = 方向码×10000+秒，后两列为其拆分；港股/创业板 31/48 独立编码时两列为 None）
 
 `all=True` 时 std **2000**/页、EX 1800/页自适应翻页后按时间重排；`all=False` 是单页取数（不翻页），std 固定 800 笔、EX 1800 笔——要全天数据请用 `all=True`。EX 分笔服务器仅保留数月级深度。
 
+⚠️ **底层 `TdxHq_API.get_transaction_data`（实时分笔 0x0C17）与本方法的差异**：门面 `ticks()` 一律走历史接口（盘后可用），实时接口只在 API 层可达。实时接口的 `num` 字段按品种分派——个股/债券 = 成交笔数（`trades`），**指数/ETF 基金 = 均价×1000（`avg_price`）**，优先股/未登记段落 `unknow_2`；价格按品种系数换算（曾硬编码 /100，ETF 虚高 10 倍）。
+
 ⚠️ 无数据日期（服务器未存该日分笔）返回**同列结构的空 DataFrame**（`len(df)==0`）。科创系列指数（000688/000698/000699）早期日期及个别特殊日（如 2011-11-21）普遍无数据。同分钟内笔序依赖服务器返回顺序（分笔为 3 秒快照聚合，HH:MM 内无更细时间戳），跨页同分钟笔序不保证稳定。
 
-⚠️ **当日分笔要次日才可拉**（2026-10-19 实测：10-19 盘后当天 `ticks()` 返回 0 笔，10-16 正常 4745 笔）——当日盘中分笔走实时接口 `get_transaction_data`（列 `time/price/vol/num/buyorsell`，多一个 `num`）。
+⚠️ **当日分笔要次日才可拉**（2026-10-19 实测：10-19 盘后当天 `ticks()` 返回 0 笔，10-16 正常 4745 笔）——当日盘中分笔走实时接口 `get_transaction_data`（返回 `time/price/vol` + 同一组解码列，其中 `trades` 由实时 `num` 字段填入）。
 
 📌 **与分钟 K 线的口径差（2026-10-19 交叉审计实测）**：服务器分钟 bar 按服务器时钟切片、标签=结束时刻（bar[09:31]=tick[09:30]+09:25 竞价笔，bar[11:30]=tick[11:29]+tick[11:30] 合并）；tick 的 HH:MM 是撮合回报时间——分钟边界附近笔归属有半拍差，逐分钟对比约 2~4% 分钟不匹配（固定出现在 10:08/10:48/11:28/14:18/14:59 等），属两数据源口径差而非数据错误。1day/5min 粒度合成与服务器 bar 完全一致（ETF diff ≤0.02=f4 精度）。
 
@@ -204,7 +206,7 @@ c.delisted_bars("sz.000038", all_pages=True)      # 自动翻页拉全量（1994
 c.delisted_bars(["T000038", "sh.600001"])         # 批量 → dict{标准代码: DataFrame}（先全校验后查询）
 ```
 
-返回 `datetime/open/close/high/low/vol/amount`，时间升序。裸 6 位代码按首位推断市场（92/8→BJ、6/9→SH、0/1/2/3→SZ）。start 语义同 bars()（0=最新）。批量列表含非法代码时**一次性全部拒绝**（不产生半成品查询）。
+返回 `datetime/open/close/high/low/vol/amount/prev_close`，时间升序。`prev_close` 来自记录尾部 4B（前收盘价×100）；**无效值两种 → `None`**：`0x00010000`（65536 占位）与 `0`（老数据段/服务器空洞），不判会输出 655.36 / 0.0 伪价格。同一标的**三态混合**（须 `all_pages=True` 才看得全，单页抽样会得出"全哨兵"假象）；除权日 `prev_close` 是除权后前收盘，与 `close[i-1]` 天然不等。裸 6 位代码按首位推断市场（92/8→BJ、6/9→SH、0/1/2/3→SZ）。start 语义同 bars()（0=最新）。批量列表含非法代码时**一次性全部拒绝**（不产生半成品查询）。
 
 ### mac_bars / mac_minute / mac_ticks —— MAC 通道（独立连接）
 
@@ -213,12 +215,31 @@ c.mac_bars("sh.600000", period="day", count=700)   # MAC K 线（支持复权、
 c.mac_bars("sh.600000", period="1min", times=5)    # 参数化 N 分钟（times=5 → 5 分钟 bar）
 c.mac_bars("sh.600000", period="10min")            # "Nmin" 别名（N=2~240，PERIOD_MAP 外的新周期）
 c.mac_minute("sh.600000", date="2026-10-16")       # MAC 单日分时 240 点（含均价 avg_price，可查历史）
-c.mac_ticks("sh.600000", date="2026-10-19", count=1000)  # MAC 逐笔（秒级、含成交笔数 trade_count；默认剔除竞价委托 bs_flag=8）
+c.mac_ticks("sh.600000", date="2026-10-19", count=1000)  # MAC 逐笔（秒级；成交笔数见 trades 列，默认剔除竞价委托）
 ```
+
+**K 线/分时解码列（2026-11-20 TQ 官方对照）**：`mac_bars`/`mac_ex_bars` 追加 `asset_class / position / float_shares / up_count / down_count / settlement`——个股/基金 `float_shares` = 流通股本（万股，600000 与官方 ActiveCapital 逐位相同；ETF 为最新份额，可能与官方季报口径有日差）；A 股指数第 7 字段是 **u16 上涨家数 | u16 下跌家数**（上证 360/1963、深成 287/2631、沪深300 118/173 与官方逐值相等）；期货（MAC EX）第 5 字段是**持仓量**、第 7 是**结算价**、`amount` 置 0（CUL8 持仓/结算与 std EX bars 逐值相同）。`mac_minute`/`mac_ex_minute` 追加 `asset_class` 与 `position`（期货与**期权**逐分钟 OI——期权实测 50ETF 购 2800=30,608；A 股/港股 None）。
 
 MAC 通道 = 老三条 SETUP 会话 + MAC 帧（0x1C 头）+ MAC 专用服务器池（`TdxClient.MAC_SERVERS`，懒加载独立连接）。⚠️ 与 std 通道的差异：仅 sh/sz/bj 标准市场；vol 口径——std `bars()` 与 `mac_bars` 均为**股**，`delisted_bars` 为**手**（/100）；日线 hour 恒 15:00；分钟 bar 标签=开始时刻（与 std 一致，逐 bar vol 对照实测一致）。MAC 周期编码 0-6 与 std 同值，**7=固定 1min（times 被服务器忽略）、8=参数化 1min（times=N → N 分钟 bar，实测 2/3/4/5/7/10/15/20/30/45/60/120 全通）**、9=day、10=季、11=年（全周期在线探测实锤；⚠️ 7/8 曾被记为"都是 1min 系"——2026-10-21 三台服务器实测勘误：times 钩子仅 8 生效，std "1min"(7) 直传会**静默丢失 times**，门面经 `resolve_mac_period` 自动映射 7→8）；未知周期 raise 不静默回退；times 与 period 冲突 / times 用于非 1 分钟系 raise 不静默丢弃。数据面与 std 互相独立，MAC 侧部分品种更新更快。
 
-**mac_ticks 深度（2026-10-19 实测）**：sh.600000 可查至 **2000 年**（26 年，std 历史分笔仅到 2006 年末）；单页 ≤1000（请求 2000 服务器仍回 1000），start=0 最新一笔向前翻页；600000 全天约 4381 笔（09:25:01 含集合竞价 → 15:00 盘后散笔）；时间戳 3 秒节奏为主（3s 占 94%）；约 2015 前的老数据 trade_count 恒 0、time 秒粒度退化为分钟（14:59:00 群聚形态）。**竞价委托过滤（2026-11-04 吸收自 pytdxdata 0.6.5）**：`drop_auction_orders=True`（默认）剔除 bs_flag=8 的集合竞价**委托**记录（非成交、vol 为累计值，计入虚高 Σvol 20%~160%，且跨主机收录 0~135 条不稳定）；trade_count 已改有符号解析（竞价段为负值，uint32 会读出 42 亿脏数据）；EX 通道（mac_ex_ticks）语义未定性，不过滤、保持 uint32。
+**mac_ticks 深度（2026-10-19 实测）**：sh.600000 可查至 **2000 年**（26 年，std 历史分笔仅到 2006 年末）；单页 ≤1000（请求 2000 服务器仍回 1000），start=0 最新一笔向前翻页；600000 全天约 4381 笔（09:25:01 含集合竞价 → 15:00 盘后散笔）；时间戳 3 秒节奏为主（3s 占 94%）；约 2015 前的老数据 trade_count 恒 0、time 秒粒度退化为分钟（14:59:00 群聚形态）。**竞价委托过滤（2026-11-04 吸收自 pytdxdata 0.6.5）**：`drop_auction_orders=True`（默认）剔除 bs_flag=8 的集合竞价**委托**记录（非成交、vol 为累计值，计入虚高 Σvol 20%~160%，且跨主机收录 0~135 条不稳定；本池实测 8 不出现，过滤属防御性落地）；trade_count 已改有符号解析（竞价段为负值，uint32 会读出 42 亿脏数据）；EX 通道（mac_ex_ticks）bs_flag 用「方向码×10000+秒」编码、trade_count = std zengcang 持仓变化（2026-11-11 定案，有符号 int32），不过滤。⚠️ **bs_flag 语义分市场（2026-11-10 全量落盘实测，2026-11-11 方向语义定案）**：指数取值 {2,3}（独立编码空间，2=聚合笔标记非方向码）；个股/ETF/北交所/美股共用小值编码空间 {0,1,2,5,8}（**0=买/1=卖/2=中性/5=盘后段 15:05–15:29 属性/8=竞价委托（推测，本池成交序列不出现）**；ETF 与个股同空间，北交所 {0,1,2} 子集；细节出处锚：小窝知识库《数据获取经验》「bs_flag 方向语义定案」）。全量落盘 24 标的 81,418 天 / 2.0983 亿笔 / 2.27 GB / 0 失败（2000-01-04 起，`E:\Data\data2\mac_backup\`，细节出处锚：小窝知识库《数据获取经验》「MAC 通道 tick 全量落盘实测」）。
+
+**逐笔解码列（2026-11-20 引入；2026-11-20 起原始 `bs_flag` / `trade_count` / `buyorsell` 不再输出）**：`mac_ticks` / `mac_ex_ticks` / `ticks()`（std）统一输出同一组语义列——`asset_class`（stock/fund/index/futures/bond/preferred/option）+ `bs_label`（买/卖/中性/盘后/竞价委托/聚合笔/开盘竞价）+ `direction`（-1 卖 / 0 中性 / 1 买；盘后、竞价委托、指数聚合笔为 None）+ `bs_second`/`time_bs`（期货：秒 = `bs_flag % 10000`，还原真实秒与 `HH:MM:SS`）+ `trade_count_kind`（trades / avg_price / position_change）+ 对应数值列 `trades`（成交笔数）/ `avg_price`（均价）/ `position_change`（持仓变化）。语义矩阵：个股与债券 `trade_count`=成交笔数（北交所恒 0 缺失）；指数=均价×1000；ETF/基金连续竞价段=均价×1000，**盘后固定价格段（bs_flag=5）与竞价委托（8）转为成交笔数**（2026-11-20 实测 510300/159915 盘后 1~77 笔）；期货=持仓变化（≡std zengcang）；美股/港股/恒指 trade_count 恒 0 空转不出数值列。**债券已解**（019547/113692/123107 实测：bs_flag ∈ {0,1,2} 同小值空间、trade_count 为 0~92 小整数 → `trades`）；优先股/期权仍无样本，落 `unknow_1`/`unknow_2`。
+
+**未知值兜底（自增编号，不用字节流）**：解不出来的原始码值按**自增编号**保留——`unknow_1` = 方向字段（原 `bs_flag` / `buyorsell`），`unknow_2` = 计数字段（原 `trade_count`）。判为未知的情形：品种未实测（期权/优先股/未登记代码段）或编码空间已知但取值不在表内；「已知空转」（美股/港股/恒指的 trade_count 恒 0）不算未知，不写 unknow 列。逐笔记录的位宽与类型**已全部解明**（定长 18B：time u32 / price f32 / vol u32 / trade_count i32 / bs_flag u16），所以未知字段只保留整数原值——**不需要字节流兜底**（整帧未消费的字节另有 `unknow_bytes` 列）。
+
+**`unknow_bytes`（整帧未解析字节，2026-11-20）**：MAC 逐笔、std 分笔、EX 0x0FC6 分笔与 0x122A 快照行都带该列，内容为**解析器没消费的字节**，格式 `offset:length=hex`，多段用 `;` 分隔（偏移是帧内绝对偏移）。当前各帧的片段：
+
+| 帧 | 未解析片段 | 说明 |
+|---|---|---|
+| MAC 逐笔 0x122F | `0:29` + `31:8` + 记录区之后尾巴 | 29B 帧头（除 count@29-30）+ 8B 间隔 |
+| std 历史分笔 | `2:4` + 记录区之后尾巴 | 2B 笔数已消费，2-5 的 4B 间隔未解 |
+| std 实时分笔 | 记录区之后尾巴 | — |
+| EX 历史分笔 0x0FC6 | `10:4` + 记录区之后尾巴 | 16B 头里 10-14 的 4B 间隔未解 |
+| 个股快照 0x122A | `0:8` + `76:20` + `148:68` | 尾部 68B 就是长期未解那段 |
+
+规则实现见 `tdxpy/tick_fields.py` 与 `tdxpy/frame_residue.py`。
+
 
 ### index_trade_stats —— 指数每分钟成交量/笔数（2026-11-05）
 
@@ -240,7 +261,11 @@ c.mac_ex_minute("hk.01398")                         # 港股分时 330 点（实
 c.mac_ex_ticks("hk.HSI", count=1000)                # 逐笔（美股/指数=分钟级聚合笔）
 ```
 
-MAC EX 通道 = EX 服务器（7727）+ 0x2454 login + 帧首字节 0x1C→0x01（`TdxClient.MAC_EX_SERVERS`，懒加载独立连接）。0x122D/E/F 载荷与 A 股 MAC 完全同构，复权/周期/times 钩子全复用。**symbol 仅扩展市场**（hk/us/期货/指数…）。⚠️ std 市场（sh/sz/bj）id 0–2 与 ExMarket id 空间不通用：**门面层直接 `raise ValueError`**（`_ex_symbol` 拦下，A 股请走 mac_bars/mac_minute/mac_ticks）；只有绕过门面在 API 层直调时，std symbol 才会被 EX 服务器按 ExMarket 语义错解释返回空（sh.600000/sz.000001/bj.899050 实测全空）。⚠️ 本通道 0x122D/E/F **MAC 帧族**在 login 服务器上外盘期货（COMEX/NYMEX/CBOT）与期权市场空板（2026-10 实测）——但**经典 EX 0x23xx 命令在全部 5 台服务器上都有外盘/期权数据**（交叉复测逐值一致），要外盘数据直接走 bars()（见下「EX 池 setup 双握手」）；期货逐笔深度仅 ~1 个月、bs_flag/trade_count 字段语义未定性（勿套用 A 股方向语义）；港股逐笔无数据（分时可用）。
+**MAC EX K 线/分时解码（2026-11-20）**：`mac_ex_bars` 期货第 5 字段 = 持仓量（`position`）、第 7 = 结算价（`settlement`）、`amount` 置 0；港股/美股第 7 = 流通股本（`float_shares`，AAPL 14.53 亿股吻合）；恒指第 7 字段为 0。`mac_ex_minute` 期货与期权第 5 字段 = u32 持仓量（`position`，期权如 50ETF 购 2800=30,608），A 股/港股 None。
+
+MAC EX 通道 = EX 服务器（7727）+ 0x2454 login + 帧首字节 0x1C→0x01（`TdxClient.MAC_EX_SERVERS`，懒加载独立连接）。0x122D/E/F 载荷与 A 股 MAC 完全同构，复权/周期/times 钩子全复用。**symbol 仅扩展市场**（hk/us/期货/指数…）。⚠️ std 市场（sh/sz/bj）id 0–2 与 ExMarket id 空间不通用：**门面层直接 `raise ValueError`**（`_ex_symbol` 拦下，A 股请走 mac_bars/mac_minute/mac_ticks）；只有绕过门面在 API 层直调时，std symbol 才会被 EX 服务器按 ExMarket 语义错解释返回空（sh.600000/sz.000001/bj.899050 实测全空）。⚠️ 本通道 0x122D/E/F **MAC 帧族**在 login 服务器上外盘期货（COMEX/NYMEX/CBOT）与期权市场空板（2026-10 实测）——但**经典 EX 0x23xx 命令在全部 5 台服务器上都有外盘/期权数据**（交叉复测逐值一致），要外盘数据直接走 bars()（见下「EX 池 setup 双握手」）；港股逐笔无数据（分时可用）。**期货逐笔（2026-11-11 实测 + bs_flag 定案）**：symbol 须交易所前缀（`上期所.CUL8`，`main.` 前缀空）；**bs_flag = 方向码×10000 + 秒**（`% 10000` = 秒 [0-59]，十进制取模，与 std 秒位精确匹配 95.7%；`// 10000` = 方向码 0=买/1=卖/2=中性，与 std direction 交叉纯度 86~94%）——本通道实际秒级精度，秒藏在 bs_flag 低位（time 字段 second 恒 0）；无开平性质/持仓字段——**期货 tick 首选 std `ticks()`**（EX 路由：direction {-1,0,1} + natrue_name 开平性质 + zengcang 持仓变化量，price 定点 ÷1000，time 字段直接秒级，当天笔数与 MAC 同源相同）；深度 ~5-7 个月滚动保留（旧记 ~1 个月不准）；退市合约 tick/日线/分钟线全空，仅主连 L8/加权 L9 可查。⚠️ A 股 MAC tick（std 市场）bs_flag 是小值 {0,1,2,5,8}（8=集合竞价委托，推测本池成交序列不出现），不能按秒位解读——同一字段两市场编码不同。
+**mac_ex_ticks 解码列（2026-11-20 引入，同日晚间原始列移除）**：与 mac_ticks 同一组语义列（asset_class / bs_label / direction / bs_second / time_bs / trade_count_kind / trades / avg_price / position_change / unknow_1 / unknow_2 / unknow_bytes）。期货：`direction`（0/1/2 → 1/-1/0）、`bs_second`/`time_bs`（真实秒）、`position_change`（=trade_count）；美股/港股/指数：只有小值方向码（恒指 `bs_flag=2`=聚合笔），`trade_count` 恒 0 空转不出数值列；期权编码未定性，原始值落 `unknow_1`/`unknow_2`。
+
 ### mac_boards / mac_ex_boards —— 板块列表（0x1231）
 
 ```python
@@ -257,7 +282,7 @@ c.mac_members("881001", start=20)        # 翻页；sort_type 其余值语义待
 c.mac_auction("sz.000001")               # 集合竞价逐笔（09:15-09:25 3 秒一条，末条价格=开盘价）
 c.mac_unusual()                          # 市场异动 600 条/页（type_name 竞价试买/竞价涨跌…15 类）
 c.mac_unusual(all_pages=True)            # 全天异动聚合（实测 ~7572 条，09:15→15:00 全覆盖）
-c.mac_snapshot("sz.000001")              # 个股快照（OHLC/量额 + 内外盘 in_vol/out_vol + activity 笔数）
+c.mac_snapshot("sz.000001")              # 个股快照（OHLC/量额 + 内外盘 in_vol/out_vol + activity 快照笔数=官方 ItemNum）
 c.mac_quotes(["sz.000001", "sh.600519"]) # 批量自定义字段位报价（≤80 只/批自动分批）
 c.mac_quotes(["sz.000001"], bits=[0x00, 0x04])  # 自定义字段位（昨收+收）
 ```
@@ -265,21 +290,30 @@ c.mac_quotes(["sz.000001"], bits=[0x00, 0x04])  # 自定义字段位（昨收+�
 - **0x122C 成分**：board_code '881248' 自动换算 → 21248（881xxx→-880000+20000；399xxx→+30000 段；899xxx→+32000 段）；响应=20B 位图+`<IH`(total,rows)+68B/行+按位图字段流；请求字段位可定制（`bits` 参数，已验证 0x00 昨收~0x07 额）；成分跨市场（0/1/2）；**sort_type 实测定论（2026-10-21）：0-7 全部无效果**——双板块（9 只银行 + 80 只深板块）×8 值，顺序/成员集/字段逐值相同（服务器忽略该字段），成分序≈固定序（近代码升序）；门面保留参数仅表协议字段存在，排序请客户端自行做
 - **0x123D 竞价**：count@24 + 16B/条 `<IfIi`（time_sec/price/matched 累计/unmatched 可负）；实测一天 59 条；unmatched 负值=未匹配卖压。
 - **0x1237 异动**：32B/条 = market/code/type@9/idx@11 + 13B 数据（f32 触发时点价 + f32 触发时点额(万)）+ BCD 时间；尾部 GBK 名字表。⚠️ **price/amount 是触发时点快照**（000530 触发价 7.02 vs 当日开盘 7.66；竞价时段为虚拟撮合值），非全天口径；type 0x13 竞价试买 price=0（试盘无成交）。类型码表：0x03 主力买卖 0x04 加速拉升 0x05 加速下跌 0x06 低位反弹 0x07 高位回落 0x08 撑杆跳高 0x09 平台跳水 0x0A 单笔冲涨跌 0x0B 区间放量 0x0C 区间缩量 0x10 大单托盘 0x11 大单压盘 0x12 大单锁盘 0x13 竞价试买 0x14 竞价涨跌；请求尾部 5 参数（1,200,30,40,50,200）语义待探。
-- **0x122A 快照**：@96 `<III6fIfII`（date/time/activity/6f/pre_close..momentum/vol u32/amount f/in_vol/out_vol u32）；000001 全字段与 std quotes 交叉验证逐值一致，**独有增量 = 内外盘 + activity**；momentum 实测恒 0（期货分时同名字段为 3e-40 垃圾值——float 下溢残留，parser 已丢弃该字段不输出，2026-11-05 补记）；@148 起 68B 尾部未定不出。
+- **0x122A 快照**：@96 `<III6fIfII`（date/time/activity/6f/pre_close..momentum/vol u32/amount f/in_vol/out_vol u32）；000001 全字段与 std quotes 交叉验证逐值一致，**独有增量 = 内外盘 + activity**；momentum 实测恒 0（期货分时同名字段为 3e-40 垃圾值——float 下溢残留，parser 已丢弃该字段不输出，2026-11-05 补记）；@148 起 68B 尾部未定，现按原样进 `unknow_bytes`（`148:68=...`）。
 
-### mac_belong_boards / mac_capital_flow / mac_unusual(all_pages) —— 所属板块·资金流·全天异动（2026-10-20 / 11-05）
+### mac_belong_boards / mac_unusual(all_pages) —— 所属板块·全天异动（2026-10-20 / 11-05）
 
 ```python
 c.mac_belong_boards("sz.000001")         # 所属板块（000001→13 个：深圳板块/跨境支付CIPS/…/股份制银行）
-c.mac_capital_flow("sz.000001")          # 资金流（当日主力/散户流入流出净额 + 5 日六值，2026-11-05 实测复活）
 c.mac_unusual(all_pages=True)            # 全天异动聚合（实测 ~7572 条，09:15→15:00 全覆盖）
 c.mac_unusual(start=600)                 # 单页模式仍可用
 ```
 
 - **0x1218 所属板块**：请求 47B（`<H8s16x21s` + "Stock_GLHQ" 报表名）；响应 = 27B 头 + GBK JSON（每行 9 列：类别/market/板块码/板块名/板块指数 close/pre_close + 3 个小整数 flag 语义未定）；**板块码 880/881 段混合**（880218 深圳板块、881388 股份制银行），可直接喂 `mac_members()`（convert_board_code 已覆盖 88 前缀全段）；⚠️ 帧头 flag 0x1C/0x01 实测等价（参考实现用 0x01），落地统一 0x1C；头 @23 u16 = JSON 字节数（000001=815 / 600519=1161 双样本自洽；曾误读 @22 得幻影漂移，复审修正），JSON 边界按 body 实际长度解析
 - **0x1237 全天聚合**：异动按时间序（09:15 开盘竞价类在前），`all_pages=True` 以 600/页循环到短页即停（max_pages=50 防失控）；全天实测 7572 条、0 跨页重复；**全天拉取暴露码表外类型** 0x15/0x16/0x1D/0x1E（盘中异动专属，price 常为 0，语义待探）——未知码兜底输出十进制字符串不丢记录
-- **0x122B 批量报价（2026-10-21 复活，`mac_quotes()`）**：⚠️ **请求位图 20B——与 0x122C 的 16B 不同**！曾误用 16B 导致请求错位 4B，服务器把请求解成乱码列表并 fallback 默认池，呈现「列表语义不生效」假象（78/80 行垃圾跟随、行尺寸 104/108 漂移全是错位次生症状），一度误判搁置。20B 修正后请求 N 只精确返回 N 行（000001/600000/300750/600519 字段与 std quotes 逐值一致）。响应与 0x122C 完全同构（20B 位图+`<IH`+68B/行+字段流），共享解析器 `_parse_members_response`；`total` 字段回显请求数。bits 支持自定义字段位（0x38 主力净流入语义未验证）。深层教训：**「服务器忽略请求」的表象，先怀疑自己的请求构造错位**——同类命令的位图尺寸也未必相同（0x122B=20B / 0x122C=16B，参考实现各自硬编码）
-- **0x122B/0x122C 缺失校验（2026-11-05，`on_missing` 参数）**：`mac_quotes`/`mac_ex_quotes` 每页经 `_validate_batch_quotes` 校验——行数 > 请求数无条件 raise（防外来记录混入，含 ignore）；缺失（请求-返回）与全零占位行（close/pre_close/vol/amount 全 0；pre_close 也 0 才算——盘前/停牌 close=0 但 pre_close 有值不误报）默认 warn 告警，`on_missing="raise"` 显式收紧 / `"ignore"` 关闭告警（硬校验保留）。⚠️ EX 语义"允许少于 N"（服务器可丢无报价成员）——缺失默认只告警不炸
+
+### mac_quotes / mac_ex_quotes —— 批量报价（0x122B / 0x122C，2026-10-21）
+
+```python
+c.mac_quotes(["sh.600000", "sz.000001"])                       # std 批量报价（≤80/批自动分批）
+c.mac_ex_quotes(["hk.01398", "hk.00700", "us.AAPL", "hk.HSI"])  # EX 批量报价（≤80/批自动分批）
+c.mac_ex_quotes("hk.01398")                                    # 单 symbol 也可
+```
+
+- **0x122B 批量报价（2026-10-21 复活）**：⚠️ **请求位图 20B——与 0x122C 的 16B 不同**！曾误用 16B 导致请求错位 4B，服务器把请求解成乱码列表并 fallback 默认池，呈现「列表语义不生效」假象（78/80 行垃圾跟随、行尺寸 104/108 漂移全是错位次生症状），一度误判搁置。20B 修正后请求 N 只精确返回 N 行（000001/600000/300750/600519 字段与 std quotes 逐值一致）。响应与 0x122C 完全同构（20B 位图+`<IH`+68B/行+字段流），共享解析器 `_parse_members_response`；`total` 字段回显请求数。bits 支持自定义字段位（0x38 主力净流入语义未验证）。深层教训：**「服务器忽略请求」的表象，先怀疑自己的请求构造错位**——同类命令的位图尺寸也未必相同（0x122B=20B / 0x122C=16B，参考实现各自硬编码）。**0x08-0x2D 位名已用 TQ 官方逐值对照定案（2026-11-20，5 股交叉）**：0x08 内盘、0x09 外盘、0x0A 总股本(万股，**float——原按 u32 读出 1.24e9 垃圾**)、0x0B 流通股本、0x0D 每股净资产、0x0F 总市值(元)、0x10 动态市盈率、0x11 买一价、0x12 卖一价、0x13 日期、0x14 时间、0x17 涨速、0x18 买一量、0x19 卖一量、0x1A 现手、0x1B 换手率、0x20 涨停价、0x21 跌停价、0x26 均价、0x29 净利润(万元)、0x2A 营业收入(万元)、0x2D 自由流通股本；0x1C-0x1F/0x22-0x25/0x27-0x28/0x2B-0x2F 仍待定（第三轮已解 0x0C 每股收益、0x0E J_HalfYearFlag、0x1D 板块涨跌幅、0x24 沪流通股本/深市盈率、0x25 5 分钟涨速、0x27 沪流通股本万股/ETF 净值；0x1C/0x1E/0x1F/0x22/0x23/0x2B/0x2C/0x2E/0x2F 全市场零命中；**0x28 = 净额类当日累计但无法用成交数据复现**——收盘约 15:02 定格，b28÷全口径净额 4 只在 1.4~1.6 倍、600000 因净额近 0 达 −57 倍，故含委托/撤单类非成交信息，保持原始列不解码）
+- **0x122B EX 帧（`mac_ex_quotes()`）**：同一 cmd 加 `channel="ex"`（EX 帧首字节 0x01 vs MAC 0x1C，其余逐字节相同）即打通港美股批量报价——实测港股主板（01398 工商银行/00005 汇丰/00700 腾讯）+ 恒指（27, "HSI"）+ 美股（74, "AAPL"）全通，字段（pre_close/open/high/low/close/vol/volume_ratio/amount + GBK 中文名）与 0x122A/0x122B std 侧同构。⚠️ **EX 侧无行对应承诺**：请求 6 只返回 5 行（08001 创业板被服务器丢弃），按实际返回行数为准——与 std 侧「N 请求 N 回」不同。
+- **缺失校验（2026-11-05，`on_missing` 参数）**：`mac_quotes`/`mac_ex_quotes` 每页经 `_validate_batch_quotes` 校验——行数 > 请求数无条件 raise（防外来记录混入，含 ignore）；缺失（请求-返回）与全零占位行（close/pre_close/vol/amount 全 0；pre_close 也 0 才算——盘前/停牌 close=0 但 pre_close 有值不误报）默认 warn 告警，`on_missing="raise"` 显式收紧 / `"ignore"` 关闭告警（硬校验保留）。⚠️ EX 语义"允许少于 N"（服务器可丢无报价成员）——缺失默认只告警不炸
 
 ### mac_capital_flow —— 个股资金流（0x1218 + 报表名 Stock_ZJLX，2026-11-05）
 
@@ -289,22 +323,20 @@ c.mac_capital_flow("sz.000001")   # 当日主力/散户四值 + 5 日六值（�
 
 - **同命令异报表名**：0x1218 请求体 21s 报表名段换 `Stock_ZJLX`（所属板块是 `Stock_GLHQ`）即返回资金流；head_flag 0x1C/0x02 等价（又一例 flag 非硬校验）。响应 = 27B 头（报表名回显）+ GBK JSON **两行数字**：
 - **行1（4 值）= 当日** `[主力流入, 主力流出, 散户流入, 散户流出]`（元）→ 列 main_in/main_out/main_net/retail_in/retail_out/retail_net（net=in-out 派生）。量级 sanity 四股票全过（|net| < 当日成交额）；当日主力净额与 std 0x0FFC 同量级旁证（eltdx 实测 sh600900 两通道同为 -1.49 亿）——**std 资金流 0x0FFC 已下线，本命令是 MAC 替代**
-- **行2（6 值）= 5 日累计口径**（[0]/[1] ≈ 行1 对应值 ×4.4~7 实锤）→ 列 flow5d_0..flow5d_5 保守命名；[2..5] 精确语义未定性（eltdx 猜 [3]=large_5d/[4]=mid_5d 不可靠，[2]≠[0]-[1]），待对照第三方数据源校准后命名
+- **行2（6 值）= 5 日累计口径**：[0]/[1] = 5 日流入/流出总额（≈行1 对应值 ×4.4~7）；[2..5] 四值相加恒 ≈0（误差 <100 元）= **四档净额分解**（超大/大/中/小），档位顺序未定 → 列 flow5d_0..flow5d_5 保守命名
 
-### mac_ex_quotes / 参数化周期 / 健康分（2026-10-21）
+### 参数化周期 / 健康分（2026-10-21）
 
 ```python
-c.mac_ex_quotes(["hk.01398", "hk.00700", "us.AAPL", "hk.HSI"])  # EX 批量报价（≤80/批自动分批）
-c.mac_ex_quotes("hk.01398")                          # 单 symbol 也可
 c.mac_bars("sh.600000", period="10min")              # 参数化 N 分钟别名（2~240）
 c = TdxClient.auto()                                 # 三段业务探测 + 健康分选优
 TdxClient._health                                    # 类级健康分字典（跨 auto() 保持）
 ```
 
-- **0x122B EX 帧（`mac_ex_quotes()`）**：同一 cmd 加 `channel="ex"`（EX 帧首字节 0x01 vs MAC 0x1C，其余逐字节相同）即打通港美股批量报价——实测港股主板（01398 工商银行/00005 汇丰/00700 腾讯）+ 恒指（27, "HSI"）+ 美股（74, "AAPL"）全通，字段（pre_close/open/high/low/close/vol/volume_ratio/amount + GBK 中文名）与 0x122A/0x122B std 侧同构。⚠️ **EX 侧无行对应承诺**：请求 6 只返回 5 行（08001 创业板被服务器丢弃），按实际返回行数为准——与 std 侧「N 请求 N 回」不同。
 - **参数化周期勘误（`resolve_mac_period`）**：MAC 侧 7=固定 1min（times 被忽略）、8=参数化 1min——门面此前把 std "1min"(7) 直传 MAC 7，**times 静默丢失**（门面 mac_bars times=1/5/30 返回逐字节相同 1 分钟 bar；API 层直传 8 正常聚合——同参数不同编码位导致）。修复：门面统一经 `resolve_mac_period` 映射 7→8 + "Nmin"（N=2~240，仅接管 PERIOD_MAP 外的新周期，"5min" 等标准名保持原映射零行为变更）+ 冲突/非法值 raise。在线验证：固定 5min（MAC 0）与 times=5（MAC 8）数据逐值一致；EX 侧同构（mac_ex_bars "10min" 港股 15:40-16:00 对齐）。
 - **三段业务探测（`_business_ping`）**：测速从纯 TCP 升级为三段判定——TCP 连接 → 协议握手（connect 内置 setup）→ 轻量业务命令（std=证券数量 / ex=品种数量 / mac=老三条 SETUP）；「能建 TCP 但返回空/垃圾」的假活服务器不再被误选。detail 模式返回 (latency, stage) 供分类断言（tcp/connect/probe/ok；TCP 与握手同在 connect 调用内，外部不可分故合并）。
 - **健康分（`tdxpy/health.py`）**：纯函数状态机（零依赖可离线单测）——成功 +0.2 上限 1.0、失败 ×0.5 下限 0.05、连续失败 ≥3 进入 120s 冷却、EWMA α=0.3 平滑延迟；选路键 effective_latency=EWMA/score；`_pick` 接入（冷却节点让位健康节点，全池冷却兜底选延迟最优者）、`_ensure_mac/mac_ex` connect 结果入账；类级 `_health` 字典跨 auto() 调用保持。pytdxdata 经验参数吸收，测试 6+4 例全离线（在线 1 例真实池自动 skip）。
+
 
 ### EX 池 setup 双握手（2026-10-20 扩容，交叉复测修正归因）
 
@@ -329,6 +361,24 @@ c.quotes(["sh.600519", "sz.000001", "us.AAPL"])   # std 批量(≤80/次) + ex �
 - std 列：`market/code/price/last_close/open/high/low/vol/cur_vol/amount/s_vol/b_vol/bid1-5/ask1-5/bid_vol1-5/servertime/...`
 - ex 列：公共列对齐（`pre_close→last_close`、`zongliang→vol`、`xianliang→cur_vol`）+ EX 特有（`kaicang/chicang/neipan/waipan/position`）。⚠️ EX **五档列齐全**（`bid1-5/ask1-5/bid_vol1-5/ask_vol1-5`），但实测多数扩展市场只填 `bid1/ask1`，其余档位为 0
 - 缺失列填 NaN；全部无记录返回空 DataFrame
+
+### subscribe —— 实时行情订阅推送（0x0547，2026-11-10 新增）
+
+```python
+def on_quote(r):
+    print(r["code"], r["price"], r["servertime"], r["buy_levels"][0])
+
+sub = c.subscribe(["sh.600000", "sz.000001", "bj.920002"], on_quote)
+sub.activate()      # 首刷基线（可选；返回记录不触发回调）
+sub.run()           # 阻塞接收；sub.stop() / Ctrl+C 退出，退出自动 close
+# 或自控循环：while not sub.stopped: sub.run_once()
+```
+
+- **独立连接**（不占门面四连接池），close 自动断开；仅标准市场（A 股三板/ETF/转债/B股/逆回购/指数），EX 协议级无增量订阅命令
+- 单连接组 ≤100 只（去重），更多用多个 `TdxClient` 实例；断线由调用方重建订阅（`on_error` 兜底可用）
+- 回调参数为 OrderedDict：`code/price/last_close/open/high/low/servertime/vol/cur_vol/amount/buy_levels(5档)/sell_levels(5档)/update_time_raw/...`，价格为 **×coefficient 还原后的元值**（股 0.01/ETF·B 0.001/转债·回购 0.0001，与 quotes 同口径）；指数无有效五档
+- 底层机制：游标 = 服务端 `update_time_raw`（日内时刻，非单调序号，次日早盘变小也须跟随），默认 7 秒续期（`reactivate_interval=None` 禁用——禁用后服务端可能停推）；首刷后服务端持续主动推送（单只 ≈3s/推，ETF ≈2s），续期与推送统一派发
+- 单次刷新（非订阅）：`c._hq_call("refresh_quotes", [(1, "600000", 0)])` 供高级用法；订阅期间连接独占，勿再发起其他查询
 
 ### xdxr / finance —— 仅标准市场
 
@@ -485,6 +535,7 @@ except TdxFunctionCallError as e:
 | 分页硬上限 | std K 线 **800**（超限**整请求失败**，不是截断）/ std 分笔 2000 / std 列表 1000 / 五档 80 代码 / EX K 线 700 / EX 分笔 1800 / MAC K 线 700 / MAC 逐笔 1000。`all_pages=True` 自动钳制 + 欠填降档；单发模式原样透传，超限后果按上表分「报错」与「静默截断」两类 |
 | 当日分笔 0x0FC5 | 现代服务器已废弃（恒返回 0 笔）——当日 tick 用 `ticks(symbol, date=今天)`（走历史分笔接口）或 `mac_ticks(date=None)` |
 | tick 双通道关系 | std `ticks` 与 `mac_ticks` **同源**：同一交易日 4094 笔、245 个分钟桶的笔数/量/额/买卖方向零差异；差异仅**时间精度**（std `HH:MM` vs MAC `HH:MM:SS`）与 MAC 独有 `trade_count`（3 秒快照内成交笔数）。MAC 价格是浮点原值，std 是两位小数 |
+| BJ 实时行情 | `quotes()`（官方五档命令）对 market=2 返回空；**实时五档用 `subscribe()`/0x0547**（920002 实测与日线逐位一致，2026-11-10 突破） |
 
 ## 代码段登记现状（get_security_type / SECURITY_COEFFICIENT，2026-11-05 刷新）
 
@@ -505,20 +556,25 @@ except TdxFunctionCallError as e:
 | `tdxpy.hq.TdxHq_API` | 标准市场协议层（pytdx 风格 API），门面底层；一般用门面即可 |
 | `tdxpy.exhq.TdxExHq_API` | EX 协议层 |
 | `tdxpy.pool.ServerPool` | 服务器池调度器（轮转 / 健康分跳过 / 时段自适应限流） |
+| `tdxpy.tick_fields` | 逐笔多义字段解码（品种分型 + 语义列 + unknow 兜底） |
+| `tdxpy.frame_residue` | 整帧未解析字节提取（`unknow_bytes`） |
+| `tdxpy.subscription` | 实时行情订阅（0x0547 游标续期 + 推送派发） |
 | `tdxpy.health` | 健康分状态机（纯函数，零依赖可离线单测） |
 | `tdxpy.exceptions` | 三个异常类 + 分段错误码常量 |
 
 测试套件（联网用例自动 skip；直接 `python tests/xxx.py` 也可）：
 
 ```bash
-python -m pytest tests -q                     # 全量：24 个文件 / 423 个用例
+python -m pytest tests -q                     # 全量：29 个文件 / 520 个用例
 python tests/test_routing_and_coefficient.py  # 离线：解析/系数/枚举
 python tests/test_facade_smoke.py             # 门面在线冒烟
 python tests/test_pagination.py               # 离线：自适应翻页（528 组合矩阵）
 python tests/test_anchor_matrix.py            # 在线：95 格历史锚点矩阵
+python tests/test_field_anchors.py            # 在线：字段语义锚点（decode 部分离线）
 ```
 
 - 测试服务器可用环境变量覆盖：`TDXPY_TEST_HQ_HOST` / `TDXPY_TEST_EX_HOST`
 - **历史锚点基线** `tests/fixtures/anchor_matrix.json`：95 格「市场×品种×日期×值」，覆盖 1999–2026（含 2016 熔断、2020 疫情首日）；任一格变红即服务器历史数据变更 → `tools/gen_anchor_matrix.py` 重新采集核对
+- **字段语义基线** `tests/fixtures/field_anchors.json`：decode 黄金样本（离线）+ 固定历史日期取值 + 跨源恒等式；变红先换台复测，确认云端改了再跑 `tools/gen_field_anchors.py` 重采（`--check` 只比对）
 - **服务器探测工具**：`tools/server_census.py`（存活普查）/ `server_survey.py`（协议·品种·深度） / `survey_report.py`（生成报告）
 

@@ -60,6 +60,35 @@ class TestExKlineAmountMarkets(unittest.TestCase):
         self.assertEqual(r["position"], 1323513987)
         self.assertEqual(r["amount"], 0.0)
 
+class TestEquityMarketsExpanded(unittest.TestCase):
+    """2026-11-20 恒等式补测：德国 73 / 新加坡 78 / 英国 75 / B转H 43 / 港债 22
+    的 28B 记录第 5 字段同为 float 成交额（此前按期货分支读成垃圾 position）。"""
+
+    @staticmethod
+    def _build_body(amount, close=10.0, trade=100000):
+        # 18B 头 + count(2B) + 1 条 28B（datetime u32 + fffffIf）
+        return bytes(18) + struct.pack("<H", 1) + struct.pack(
+            "<IfffffIf", 20261119, 10.0, 10.5, 9.8, close, amount, trade, 0.0
+        )
+
+    def test_new_markets_registered(self):
+        from tdxpy.parser.ext.ex_get_instrument_bars import _AMOUNT_MARKETS
+
+        for market in (73, 78, 75, 43, 22):
+            self.assertIn(market, _AMOUNT_MARKETS)
+        self.assertNotIn(30, _AMOUNT_MARKETS)   # 期货持仓量分支
+        self.assertNotIn(27, _AMOUNT_MARKETS)   # 恒指第 5 字段非成交额（量纲未定性）
+
+    def test_new_market_parse_amount(self):
+        for market in (73, 78, 75, 43, 22):
+            cmd = GetInstrumentBars(_FakeClient())
+            cmd.setParams(4, market, "SAP", 0, 1)
+            row = cmd.parseResponse(self._build_body(1000000.0))[0]
+            self.assertAlmostEqual(row["amount"], 1000000.0, places=2)
+            self.assertEqual(row["position"], 0.0)
+
+
+
 
 class TestExMinuteDayOffset(unittest.TestCase):
     """0x0B24 分时：raw_time 跨日归一化（美股夜盘 hour 21~27 → %24 + day_offset）。"""

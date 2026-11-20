@@ -3,6 +3,7 @@ import datetime
 import struct
 from collections import OrderedDict
 
+from tdxpy.frame_residue import residue_hex
 from tdxpy.parser.base import BaseParser
 
 
@@ -35,10 +36,18 @@ class GetHistoryTransactionData(BaseParser):
             day = self.date % 100
             hour = raw_time // 60
             minute = raw_time % 60
+            # 越界守卫：短帧/畸形帧会给出 raw_time>=1440，直接进 datetime 会抛
+            # ValueError("hour must be in 0..23")，把整批解析带崩；按缺值处理。
+            if not (0 <= hour <= 23 and 0 <= minute <= 59):
+                hour = minute = 0
             second = direction % 10000
-            nature = direction  # 为了老用户接口的兼容性，已经转换为使用 nature_value
+            nature = direction  # 保持老接口的兼容性
             value = direction // 10000
             nature_name = "换手"
+
+            # 港股/创业板（31/48）用独立编码：nature 0=B / 256=S / 其他=中性，
+            # 不是「方向码×10000+秒」——拆分列置 None，避免把 256 误读成 0 秒 256。
+            hk_style = market in [31, 48]
 
             # 对于大于59秒的值，属于无效数值
             if second > 59:
@@ -113,8 +122,19 @@ class GetHistoryTransactionData(BaseParser):
                         ("nature_name", nature_name),  # 修正了nature_name的拼写错误(natrue), 为了保持兼容性，原有的natrue_name还会保留一段时间
                         ("direction", direction),
                         ("nature", nature),
+                        # 多义字段拆分（2026-11-20）：期货/权益类 nature = 方向码×10000+秒；
+                        # 港股创业板（31/48）独立编码不拆分
+                        ("nature_mark", None if hk_style else value),
+                        ("nature_value", None if hk_style else nature % 10000),
                     ]
                 )
             )
+
+        # 16B 头中 market(0-1)/code(1-10)/num(14-16) 已解析，10-14 的 4B 间隔未解；
+        # 记录区之后若有尾巴同样落 unknow_bytes
+        residue = residue_hex(body_buf, [(0, 10), (14, 16), (16, 16 + 16 * num)])
+        self.unknow_bytes = residue
+        for row in result:
+            row["unknow_bytes"] = residue
 
         return result

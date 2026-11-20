@@ -1,5 +1,4 @@
 # cython: language_level=3
-import struct
 from pathlib import Path
 
 import pandas as pd

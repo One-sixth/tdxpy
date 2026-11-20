@@ -196,7 +196,7 @@ def get_security_type(market, code):
     except ValueError:
         raise NotImplementedError(
             f"未知市场 {market!r}：支持 StdMarket 成员 / 'sh'/'sz'/'bj' / 0/1/2"
-        )
+        ) from None
 
     code = str(code)
     code_head = str(code)[:2]

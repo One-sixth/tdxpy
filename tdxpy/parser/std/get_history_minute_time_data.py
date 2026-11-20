@@ -3,7 +3,6 @@ import struct
 from collections import OrderedDict
 
 from tdxpy.helper import get_price, get_security_coefficient
-from tdxpy.logger import logger
 from tdxpy.parser.base import BaseParser
 
 

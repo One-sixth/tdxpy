@@ -6,6 +6,17 @@ from tdxpy.parser.base import BaseParser
 
 
 class GetInstrumentQuote(BaseParser):
+    """EX 单只报价（0x23FA；期货/港股/美股/指数共用布局）。
+
+    字段语义（2026-11-20 TQ 官方快照对照定案）：
+      - 期货：``zongliang`` = 总成交量（=官方 Volume）、``chicang`` = 持仓量
+        （=官方 VolInStock）、``kaicang`` = **今开仓量**——实测恒等式
+        ``kaicang - zongliang = 当日持仓变化``（CUL8：106,956-109,180=-2,224=ΔOI；
+        CU2612：36,286-38,281=-1,995=ΔOI；IF2612：88,500-84,087=+4,413=ΔOI）
+      - 港股/美股：``kaicang`` 恒 0（无开仓概念）；``chicang`` 非持仓语义
+        （港股为股本量级、美股 0），勿当期货持仓使用
+      - ``neipan``/``waipan`` = 内盘/外盘（期货为主动买/卖手数，标准市场同义）
+    """
     def setParams(self, market, code):
         """
 

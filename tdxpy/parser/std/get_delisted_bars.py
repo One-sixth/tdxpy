@@ -9,6 +9,11 @@ from tdxpy.parser.base import BaseParser
 #   len 字段 = data 长度 + 2（cmd 占 2B），见 eltdx RequestFrame::encode 同构布局
 _DELISTED_FRAME_HEAD = bytearray.fromhex("0c 1b 08 00 01 01 0e 00 0e 00 2b 05")
 
+#: 记录尾部「前收盘价×100」的无效值：0x00010000（65536 = 2^16）为服务器未填的占位；
+#: 0 出现在 1992–1997 老数据段与 2008-12 的服务器空洞（实测 12 只样本共数千行）。
+#: 两者都必须判 None——否则输出 655.36 / 0.0 这类伪价格。
+PREV_CLOSE_INVALID = frozenset({0x00010000, 0})
+
 
 class GetDelistedBarsCmd(BaseParser):
     """退市股不复权日线（0x052B，自 eltdx delisted_bars.rs 移植，字节布局经其离线夹具逐字节验证）。
@@ -18,7 +23,7 @@ class GetDelistedBarsCmd(BaseParser):
       返回的 count 根内部按日期升序（eltdx 夹具 start=0 count=20 = 最后 20 根，实测同）。
     响应：[count u16le] + N 条变长记录（与 0x052D 同族的差分累积布局）：
       [date u32le yyyymmdd][open_delta varint][close_delta varint][high_delta varint]
-      [low_delta varint][vol varint（股）][amount u32le][4B 未知后缀]
+      [low_delta varint][vol varint（股）][amount u32le][prev_close u32le（前收盘×100）]
     差分累积（milli 口径）：open=前收+open_delta，close=open+close_delta，
       high/low=open+high/low_delta；首根前收=0（open_delta 即绝对价）。
     输出：价格 /1000 元；vol 股 → /100 手；amount 经 get_volume 浮点解码（元）。
@@ -104,7 +109,14 @@ class GetDelistedBarsCmd(BaseParser):
 
                 (amount_raw,) = struct.unpack_from("<I", body, pos)
                 pos += 4
-                pos += 4  # 4B 未知后缀（eltdx 同样跳过）
+                # 2026-11-20 实测定案：这 4B 是**前收盘价×100**（价格 raw 单位）。
+                # 但服务器对部分退市标的不填该字段，用 0x00010000（65536 = 2^16）占位——
+                # 24 只退市股抽样：9 只全真实值（351 条链校验 351/351 通过）、
+                # 15 只全哨兵、无混合。哨兵必须判 None，否则输出 655.36 这种伪价格。
+                (prev_close_raw,) = struct.unpack_from("<I", body, pos)
+                pos += 4
+                # 无效值两种：0x00010000（65536 = 2^16，服务器未填的占位）与 0（无数据/老数据段空洞）
+                prev_close = None if prev_close_raw in PREV_CLOSE_INVALID else prev_close_raw / 100
 
                 last_close_milli = close_milli
 
@@ -117,6 +129,7 @@ class GetDelistedBarsCmd(BaseParser):
                             ("low", low_milli / 1000),
                             ("vol", vol_shares / 100),  # 股 → 手
                             ("amount", get_volume(amount_raw)),
+                            ("prev_close", prev_close),  # 前收盘价（raw/100；哨兵→None）
                             ("year", year),
                             ("month", month),
                             ("day", day),

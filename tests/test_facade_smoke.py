@@ -206,7 +206,11 @@ class TestFacadeStd(unittest.TestCase):
         """无数据日返回同列结构空表（2026-10-19 修复：旧版返回无列空 df，下游按列访问 KeyError）。"""
         df = self.client.ticks("sh.000001", date="1990-01-01", all=True)
         self.assertEqual(len(df), 0)
-        self.assertEqual(list(df.columns), ["time", "price", "vol", "buyorsell"])
+        self.assertEqual(list(df.columns), [
+            "time", "price", "vol", "asset_class", "bs_label", "direction",
+            "bs_second", "time_bs", "trade_count_kind", "trades",
+            "avg_price", "position_change", "unknow_1", "unknow_2", "unknow_bytes",
+        ])
 
     # ---- 快照 ----
 
@@ -218,14 +222,16 @@ class TestFacadeStd(unittest.TestCase):
         """EX 单只快照（get_instrument_quote 逐只）。"""
         df = self.client.quotes(["us.AAPL"])
         self.assertEqual(len(df), 1)
-        self.assertGreater(float(df.iloc[0]["price"]), 1)
+        row = df.iloc[0]
+        # 美股休市时段服务器 price=0、只回 last_close（2026-11-20 实测），两者取其一即可
+        self.assertGreater(max(float(row["price"]), float(row["last_close"])), 1)
 
     def test_quotes_mixed(self):
         """std + ex 混合列表：两行、无异常、列取并集。"""
         df = self.client.quotes(["sh.600519", "us.AAPL"])
         self.assertEqual(len(df), 2)
         aapl = df[df["code"] == "AAPL"].iloc[0]
-        self.assertGreater(float(aapl["price"]), 1)
+        self.assertGreater(max(float(aapl["price"]), float(aapl["last_close"])), 1)
 
     def test_quotes_dimension_fixes(self):
         """58 段科创ETF / 18 段 REITs 快照量纲（历史修复回归）。"""

@@ -178,14 +178,15 @@ class TestTicksParse(unittest.TestCase):
         self.assertEqual((t["hour"], t["minute"], t["second"]), (14, 54, 45))
 
     def test_trade_count_field(self):
-        """每笔含成交笔数（MAC 独有字段）。"""
-        self.assertTrue(all(r["trade_count"] >= 1 for r in self.rows))
+        """每笔含成交笔数（MAC 独有字段；2026-11-20 起输出为 trades）。"""
+        self.assertTrue(all(r["trades"] >= 1 for r in self.rows))
 
 
 class TestTicksSignedTradeCount(unittest.TestCase):
     """trade_count 符号语义（2026-11-04 吸收自 pytdxdata 0.6.5）。
 
-    竞价段该字段实为负值（int32）：A 股 MAC 解析为负数；EX 通道语义未定性保持 u32。
+    竞价段该字段实为负值（int32）：A 股 MAC 解析为负数；EX 通道同为有符号 int32
+    （2026-11-11 定案 = std zengcang 持仓变化）。
     """
 
     @classmethod
@@ -195,22 +196,24 @@ class TestTicksSignedTradeCount(unittest.TestCase):
         return bytes(29) + struct.pack("<H", 1) + bytes(8) + rec
 
     def test_std_mac_signed(self):
-        """A 股 MAC 通道：trade_count 按有符号解析（竞价段负值不读成 42 亿）。"""
+        """A 股 MAC 通道：有符号解析（竞价段负值不读成 42 亿）。"""
         cmd = MacTicksCmd(_FakeClient())
         cmd.setParams(1, "600000", 0)
         rows = cmd.parseResponse(self._build_body())
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["trade_count"], -874)
+        self.assertEqual(rows[0]["trades"], -874)
 
-    def test_ex_channel_unsigned(self):
-        """EX 通道（ExTicksCmd）：语义未定性，覆写保持 uint32。"""
+    def test_ex_channel_signed(self):
+        """EX 通道（ExTicksCmd）：有符号 int32 解析（期权等未定性品种落 unknow_2）。"""
         from tdxpy.parser.mac.ex_bars import ExTicksCmd
 
         cmd = ExTicksCmd(_FakeClient())
-        cmd.setParams(74, "AAPL", 0)
+        cmd.setParams(8, "10011425", 0)  # 期权市场：trade_count 语义未实测
         rows = cmd.parseResponse(self._build_body())
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["trade_count"], 4294966422)  # u32 环绕读数
+        self.assertEqual(rows[0]["asset_class"], "option")
+        self.assertEqual(rows[0]["unknow_2"], -874)
+        self.assertEqual(rows[0]["unknow_1"], 8)
 
 
 class TestMacTicksAuctionFilter(unittest.TestCase):
@@ -219,9 +222,12 @@ class TestMacTicksAuctionFilter(unittest.TestCase):
     @staticmethod
     def _rows():
         return [
-            {"time": "09:25:00", "price": 9.70, "vol": 500.0, "trade_count": -874, "bs_flag": 8},
-            {"time": "09:30:00", "price": 9.73, "vol": 120.0, "trade_count": 1, "bs_flag": 1},
-            {"time": "09:30:03", "price": 9.74, "vol": 80.0, "trade_count": 2, "bs_flag": 2},
+            {"time": "09:25:00", "price": 9.70, "vol": 500.0, "bs_label": "竞价委托",
+             "trades": -874, "unknow_1": None},
+            {"time": "09:30:00", "price": 9.73, "vol": 120.0, "bs_label": "卖",
+             "trades": 1, "unknow_1": None},
+            {"time": "09:30:03", "price": 9.74, "vol": 80.0, "bs_label": "中性",
+             "trades": 2, "unknow_1": None},
         ]
 
     def _make_client(self, rows):
@@ -232,16 +238,14 @@ class TestMacTicksAuctionFilter(unittest.TestCase):
         return c
 
     def test_default_filters_auction_orders(self):
-        from tdxpy.client import TdxClient
 
         c = self._make_client(self._rows())
         df = c.mac_ticks("sh.600000")
         self.assertEqual(len(df), 2)
-        self.assertFalse((df["bs_flag"] == 8).any())
+        self.assertFalse((df["bs_label"] == "竞价委托").any())
         self.assertEqual(df["vol"].sum(), 200.0)  # 委托 500 手不计入
 
     def test_drop_auction_orders_false_keeps_raw(self):
-        from tdxpy.client import TdxClient
 
         c = self._make_client(self._rows())
         df = c.mac_ticks("sh.600000", drop_auction_orders=False)
@@ -301,7 +305,8 @@ class TestOnline(unittest.TestCase):
     def test_mac_ticks_online(self):
         df = self.client.mac_ticks("sh.600000", count=50)
         self.assertEqual(len(df), 50)
-        self.assertIn("trade_count", df.columns)
+        self.assertIn("trades", df.columns)
+        self.assertNotIn("trade_count", df.columns)
         # 秒级时间戳格式
         self.assertRegex(df["time"].iloc[0], r"^\d{2}:\d{2}:\d{2}$")
 

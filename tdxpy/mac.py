@@ -63,7 +63,13 @@ class TdxMac_API(BaseSocketClient):
 
     @last_ack_time
     def get_mac_ticks(self, market, code, date=0, start=0, count=2000):
-        """MAC 逐笔成交（0x122F；秒级精度，含成交笔数与买卖方向）。"""
+        """MAC 逐笔成交（0x122F；秒级精度，含成交笔数与买卖方向）。
+
+        返回行含 time / price / vol / hour / minute / second，另含按品种解码的
+        asset_class / bs_label / direction / bs_second / time_bs / trade_count_kind /
+        trades / avg_price / position_change / unknow_1 / unknow_2
+        （规则见 ``tdxpy.tick_fields``）。原始 bs_flag / trade_count 不再输出（2026-11-20）。
+        """
         cmd = self._cmd(MacTicksCmd)
         cmd.setParams(market, code, date, start, count)
 

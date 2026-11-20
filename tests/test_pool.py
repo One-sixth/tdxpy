@@ -10,7 +10,7 @@ import unittest
 from datetime import datetime, timezone
 
 from tdxpy.exceptions import TdxConnectionError
-from tdxpy.health import COOLDOWN_AFTER_FAILS, COOLDOWN_SECONDS, HealthState, health_update
+from tdxpy.health import COOLDOWN_AFTER_FAILS, health_update
 from tdxpy.pool import (
     DEFAULT_BASE_RPS,
     MAX_RATE_LIMIT,

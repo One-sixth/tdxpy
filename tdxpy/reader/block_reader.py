@@ -46,7 +46,7 @@ class BlockReader(BaseReader):
 
         pos += 2
 
-        for i in range(num):
+        for _ in range(num):
             block_name_raw = data[pos : pos + 9]
 
             pos += 9

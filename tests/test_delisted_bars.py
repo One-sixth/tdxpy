@@ -29,14 +29,17 @@ def _make_parser():
     return p
 
 
-def _synth_body(records, declared=None, trailing=b""):
-    """合成 0x052B 响应 body。records = [(date, open_d, close_d, high_d, low_d, vol, amount)]。"""
+def _synth_body(records, declared=None, trailing=b"", prev_close_raw=0x00010000):
+    """合成 0x052B 响应 body。records = [(date, open_d, close_d, high_d, low_d, vol, amount)]。
+
+    ``prev_close_raw``：每条记录尾部的 4B「前收盘价×100」（默认 0x00010000 = 服务器哨兵）。
+    """
     body = struct.pack("<H", len(records) if declared is None else declared)
     for date, od, cd, hd, ld, vol, amount in records:
         body += struct.pack("<I", date)
         for v in (od, cd, hd, ld, vol):
             body += _encode_varint(v)
-        body += struct.pack("<I", amount) + b"\x00\x00\x01\x00"
+        body += struct.pack("<I", amount) + struct.pack("<I", prev_close_raw)
     return body + trailing
 
 
@@ -93,6 +96,28 @@ class TestParseFixture(unittest.TestCase):
     def test_sorted_ascending(self):
         dts = [r["datetime"] for r in self.rows]
         self.assertEqual(dts, sorted(dts))
+
+    def test_prev_close_sentinel(self):
+        """哨兵 0x00010000（服务器未填前收盘）→ None，不能输出 655.36 伪价格。"""
+        self.assertIsNone(self.rows[0]["prev_close"])
+
+    def test_prev_close_zero_invalid(self):
+        """raw=0（老数据段空洞）同样判 None，不能输出 0.0 伪价格。"""
+        body = _synth_body([
+            (20230103, 10000, 0, 100, 0, 100, 1000),
+        ], prev_close_raw=0)
+        rows = _make_parser().parseResponse(body)
+        self.assertIsNone(rows[0]["prev_close"])
+
+    def test_prev_close_real_chain(self):
+        """真实链路形态：prev_close 应等于上一根收盘价（差分累积自洽）。"""
+        body = _synth_body([
+            (20230103, 10000, 0, 100, 0, 100, 1000),
+            (20230104, 0, 200, 250, 0, 100, 1000),
+        ], prev_close_raw=1000)  # raw 1000 → 前收 10.00 元
+        rows = _make_parser().parseResponse(body)
+        self.assertAlmostEqual(rows[0]["prev_close"], 10.0, places=6)
+        self.assertAlmostEqual(rows[0]["close"], 10.0, places=6)
 
 
 class TestGuards(unittest.TestCase):

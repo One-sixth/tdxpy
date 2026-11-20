@@ -17,11 +17,9 @@ from pathlib import Path
 
 from tdxpy.exhq import EX_SETUP_SERVERS
 from tdxpy.exhq import TdxExHq_API
-from tdxpy.mac import TdxMac_API  # noqa: F401（保证模块可导入）
+from tdxpy.mac import TdxMac_API
 from tdxpy.markets import ExMarket
 from tdxpy.markets import EX_MARKET_NAMES
-from tdxpy.parser.mac._frame import build_ex_frame
-from tdxpy.parser.mac._frame import build_mac_frame
 from tdxpy.parser.mac.mac_board import MacBoardListCmd
 from tdxpy.parser.setup_commands import ExLoginCmd
 from tdxpy.parser.setup_commands import ExSetupCmd1
@@ -211,7 +209,7 @@ class TestExServersPool(unittest.TestCase):
         ips = {ip for ip, _port in EX_SERVERS}
         self.assertTrue({"116.205.143.214", "103.221.142.82"} <= ips)
         self.assertGreaterEqual(len(EX_SERVERS), 5)
-        for ip, port in EX_SERVERS:
+        for _ip, port in EX_SERVERS:
             self.assertEqual(port, 7727)
 
 
@@ -253,8 +251,6 @@ class TestBoardApiWiring(unittest.TestCase):
         return api
 
     def test_mac_api_wiring(self):
-        from tdxpy.mac import TdxMac_API
-
         api = self._stub_api(TdxMac_API)
         rows = api.get_mac_boards(board_type=2, start=7, count=9)
         self.assertIs(_RecorderCmd.store["cls"], MacBoardListCmd)

@@ -162,7 +162,6 @@ def main() -> None:
         notlist = Counter()
         for r in ex_rows:
             kb = (r["ex"].get("kinds_bars") or {})
-            mids = {m["id"] for m in (r["ex"].get("markets") or [])}
             for k, v in kb.items():
                 if v.get("ok"):
                     ok_agg[k] += 1
@@ -403,7 +402,7 @@ def main() -> None:
     if d1:
         ap(f"| 1 分钟线 | {d1['mode']} 根（约 {round(d1['mode'] / 240 / 21, 1)} 个月） | {d1['oldest'][:7]} | "
            f"{d1['n']}/{d1['total']} 台同值，范围 {d1['min']}~{d1['max']} |")
-    ap(f"| 分笔（tick） | 26 年 | 2000 年起（2001 起全覆盖） | 2000 年早期稀疏，存在空洞；9 台服务器更浅（2003/2007/2018/2020 起） |")
+    ap("| 分笔（tick） | 26 年 | 2000 年起（2001 起全覆盖） | 2000 年早期稀疏，存在空洞；9 台服务器更浅（2003/2007/2018/2020 起） |")
     ap("| 历史分时 | 26 年 | 同上 | 与 tick 同步 |")
     ap(f"| 除权除息 | 全历史 | 1999-11 | 每台 {_mv(xdxr_n)} 条记录（600000） |")
     ap(f"| 财务快照 | 最新报告期 | 更新至 {_fmt_date(_mv(fin_upd))} | 含股本/行业/省份/上市日期 |")

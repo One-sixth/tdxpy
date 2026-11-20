@@ -13,7 +13,6 @@ from tdxpy.health import (
     HEALTH_CEILING,
     HEALTH_FLOOR,
     HealthState,
-    health_effective_latency,
     health_is_available,
     health_rank,
     health_update,

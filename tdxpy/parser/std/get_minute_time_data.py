@@ -36,6 +36,20 @@ class GetMinuteTimeData(BaseParser):
         # （bytes 经 str() 变 "b'601919'" → 恒 NotImplementedError → 恒 fallback 0.01）
         self.coefficient = get_security_coefficient(market=market, code=code)
 
+        # 2026-11-20：指数帧头没有 close 锚点（沪 000xxx / 深 399xxx / 北交所 899xxx），
+        # 记录起点扫描须放宽锚点自检，否则指数分时恒 0 行。
+        # 覆盖与 client.INDEX_CODE_PREFIXES 一致的指数段：沪 000/880/999、深 399、北交所 899。
+        code_text = code.decode("ascii", "ignore") if isinstance(code, (bytes, bytearray)) else str(code)
+        try:
+            market_id = int(market)
+        except (TypeError, ValueError):
+            market_id = -1
+        self.index_like = (
+            code_text.startswith("399")
+            or code_text.startswith("899")
+            or (market_id == 1 and code_text[:3] in ("000", "880", "999"))
+        )
+
         if type(code) is str:
             code = code.encode("utf-8")
 
@@ -76,13 +90,18 @@ class GetMinuteTimeData(BaseParser):
             vals.append(v)
         return vals
 
-    def _locate_records(self, body, num):
+    def _locate_records(self, body, num, strict=True):
         """扫描记录起点：精确对齐 + vol≥0 + close 锚点自检（cum[-1] ∈ 头部值集合）。
 
         头部含负值/大数摘要字段，锚点取正的收盘 raw 值；810/82 段固收品种
         价格贴面值、差分恒 0 时 cum[-1] 即绝对价 raw（如 1007440），同样命中锚点。
         返回 (off, trips)；无合格 off 返回 None。
+
+        ``strict=False``：指数帧头不含 close 锚点（2026-11-20 实测 sh.000001 偏移 86、
+        sz.399001 偏移 88 均可精确对齐但锚点自检恒失败），此时收集全部「精确对齐 +
+        vol≥0 + 收盘 raw>0」的候选，取价格序列最平滑（归一化最大单步跳幅最小）的一个。
         """
+        candidates = []
         for off in range(12, 130):
             trips = self._decode_trips(body, num, off)
             if trips is None:
@@ -98,6 +117,16 @@ class GetMinuteTimeData(BaseParser):
                 continue
             if close_raw in self._header_varints(body, off):
                 return off, trips
+            if not strict:
+                candidates.append((off, trips, cum))
+        if not strict and candidates:
+            def _smoothness(item):
+                cum = item[2]
+                steps = [abs(cum[0])] + [abs(cum[i] - cum[i - 1]) for i in range(1, len(cum))]
+                return max(steps) / max(1, abs(cum[-1]))
+
+            best = min(candidates, key=_smoothness)
+            return best[0], best[1]
         return None
 
     # ------------------------------------------------------------------
@@ -127,7 +156,12 @@ class GetMinuteTimeData(BaseParser):
         body = bytes(body_buf)
 
         trips = None
-        located = self._locate_records(body, num)
+        located = self._locate_records(body, num, strict=True)
+        if not located and getattr(self, "index_like", False):
+            # 指数帧头无 close 锚点：放宽自检，取最平滑的精确对齐候选
+            located = self._locate_records(body, num, strict=False)
+            if located:
+                logger.info(f"0x051D 指数帧放宽锚点自检命中，记录起点 off={located[0]}")
         if located:
             _, trips = located
         else:

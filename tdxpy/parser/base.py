@@ -138,7 +138,7 @@ class BaseParser:
         try:
             return self._call_api()
         except (TypeError, ValueError) as e:
-            raise ValidationException(*e.args)
+            raise ValidationException(*e.args) from e
         except Exception as e:
             current_exception = e
             api = self.api
@@ -172,7 +172,7 @@ class BaseParser:
             if api.raise_exception:
                 to_raise = TdxFunctionCallError("calling function error")
                 to_raise.original_exception = current_exception
-                raise to_raise
+                raise to_raise from current_exception
 
             return None
 

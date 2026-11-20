@@ -85,7 +85,9 @@ class TestHqOnlineSmoke(unittest.TestCase):
         data = self.api.get_minute_time_data(1, "601919")
         if not data:
             self.skipTest("服务器当日分时返回空（已知服务器行为）")
-        self.assertEqual(len(data), 240)
+        # 盘中调用只返回已走过的分钟数（收盘后 240），不能写死 240
+        self.assertGreater(len(data), 0)
+        self.assertLessEqual(len(data), 240)
         # 价格正确性锚点：分时末根 vs 当日日线收盘动态对照（解析错位会产生垃圾价，
         # 跨日不失效——2026-10-20 修正原固定日期锚点 16.73 的跨日定时炸弹）
         bars = self.api.get_security_bars(4, 1, "601919", 0, 1)
@@ -99,7 +101,9 @@ class TestHqOnlineSmoke(unittest.TestCase):
         data = self.api.get_minute_time_data(2, "821001")
         if not data:
             self.skipTest("服务器当日分时返回空（已知服务器行为）")
-        self.assertEqual(len(data), 240)
+        # 盘中调用只返回已走过的分钟数（收盘后 240），不能写死 240
+        self.assertGreater(len(data), 0)
+        self.assertLessEqual(len(data), 240)
         # 系数防回归：分时末根 vs 日线收盘动态对照（0.0001 系数若回归为 0.01 会产生
         # 100 倍偏差；跨日不失效——2026-10-20 修正原固定锚点 100.744 的跨日定时炸弹）
         bars = self.api.get_security_bars(4, 2, "821001", 0, 1)

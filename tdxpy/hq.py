@@ -29,6 +29,11 @@ from tdxpy.parser.std.get_security_bars import GetSecurityBarsCmd
 from tdxpy.parser.std.get_security_count import GetSecurityCountCmd
 from tdxpy.parser.std.get_security_list import GetSecurityList
 from tdxpy.parser.std.get_security_quotes import GetSecurityQuotesCmd
+from tdxpy.parser.std.refresh_stream import RefreshSeqExhaustedError
+from tdxpy.parser.std.refresh_stream import RefreshStreamCmd
+from tdxpy.parser.std.refresh_stream import SEQ_LIMIT
+
+
 from tdxpy.parser.std.get_transaction_data import GetTransactionData
 from tdxpy.parser.std.get_xdxr_info import GetXdXrInfo
 
@@ -113,11 +118,11 @@ class TdxHq_API(BaseSocketClient):  # noqa
         #     raise ValidationException('参数错误')
 
         if isinstance(all_stock, list) and TDXParams.MARKET_BJ in [x[0] for x in all_stock]:
-            warnings.warn("此接口暂时不支持北证A股", DeprecationWarning)
+            warnings.warn("此接口暂时不支持北证A股", DeprecationWarning, stacklevel=2)
             return None
 
         if all_stock == TDXParams.MARKET_BJ:
-            warnings.warn("此接口暂时不支持北证A股", DeprecationWarning)
+            warnings.warn("此接口暂时不支持北证A股", DeprecationWarning, stacklevel=2)
             return None
 
         if code:
@@ -133,6 +138,81 @@ class TdxHq_API(BaseSocketClient):  # noqa
         cmd.setParams(all_stock)
 
         return cmd.call_api()
+
+    def next_refresh_seq(self):
+        """0x0547 刷新请求序号（连接槽级配额，1 起连续递增，65535 耗尽须重建连接）。
+
+        服务端按序号路由 0x0547 响应与主动推送：请求 msg_id = ``0x0029_0000 | seq``，
+        ``0x00290000`` 保留给服务端主动推送，seq 不可为 0、不可重号。
+        配额计数非线程安全（无锁）——订阅模型下单线程调用；勿跨线程并发
+        ``refresh_quotes``（重号会令响应路由错乱）。
+        """
+        seq = getattr(self, "_refresh_seq", 0) + 1
+        if seq > SEQ_LIMIT:
+            raise RefreshSeqExhaustedError(
+                "0x0547 刷新序号配额耗尽（65535 次）——请重建连接（disconnect 后 connect）"
+            )
+        self._refresh_seq = seq
+        return seq
+
+    @last_ack_time
+    def refresh_quotes(self, items):
+        """0x0547 行情增量刷新（单次一问一答）。
+
+        :param items: [(market, code, cursor), ...]，≤100 只；cursor 首刷传 0，
+            续期传该代码最近一次返回的 update_time_raw
+        :return: list[OrderedDict] 刷新记录（无效代码被服务端静默跳过，条数可能
+            少于请求）；持续订阅请用 :meth:`subscribe`
+
+        2026-11-10 实测：A 股三板（含北交所）/ETF/转债/B股/逆回购/指数全品种可用，
+        价格与官方 get_security_quotes 逐位一致；扩展市场（EX 7727）不支持本命令。
+        """
+        cmd = self._cmd(RefreshStreamCmd)
+        cmd.setParams(items)
+
+        return cmd.call_api()
+
+    def subscribe(
+        self,
+        codes,
+        callback,
+        *,
+        timeout=0.5,
+        reactivate_interval=7.0,
+        on_error=None,
+        filter_codes=True,
+    ):
+        """订阅式实时行情推送（独占本连接直到 close）。
+
+        :param codes: ["sh600000", "sz000001"] 或 [(1, "600000"), ...]，去重后 ≤100 只
+        :param callback: 每条刷新记录回调一次（参数为 OrderedDict）
+        :param timeout: 单次推送轮询超时（秒）
+        :param reactivate_interval: 游标续期间隔（秒），默认 7；None 禁用
+        :param on_error: 轮询/续期/回调异常兜底
+        :param filter_codes: 只派发订阅清单内的记录
+        :return: :class:`~tdxpy.subscription.QuoteSubscription` 句柄；
+            ``activate()`` 首刷 → ``run()`` 阻塞接收 / 循环 ``run_once()``；
+            退出后调用 ``close()`` 释放连接
+
+        用法::
+
+            sub = api.subscribe(["sh600000"], on_quote)
+            sub.activate()   # 首刷基线（可选）
+            sub.run()        # 阻塞接收；sub.stop() / Ctrl+C 退出
+
+        约束：订阅期间本连接独占（勿再发起其他查询）；heartbeat 必须 False。
+        """
+        from tdxpy.subscription import QuoteSubscription
+
+        return QuoteSubscription(
+            self,
+            codes,
+            callback,
+            timeout=timeout,
+            reactivate_interval=reactivate_interval,
+            on_error=on_error,
+            filter_codes=filter_codes,
+        )
 
     @last_ack_time
     def get_security_count(self, market=1):
@@ -163,6 +243,7 @@ class TdxHq_API(BaseSocketClient):  # noqa
                 "北交所（market=2）列表接口被服务器断连（2026-09-27 实锤，非客户端问题）——"
                 "请用 get_security_count(2) + get_finance_info(2, code) 逐标的获取，或查品种表",
                 UserWarning,
+                stacklevel=2,
             )
             return None
 
@@ -216,7 +297,7 @@ class TdxHq_API(BaseSocketClient):  # noqa
         :return:
         """
         if not time_frame():
-            warnings.warn("目前不是交易时间段, 此接口必须在交易时间才能使用", DeprecationWarning)
+            warnings.warn("目前不是交易时间段, 此接口必须在交易时间才能使用", DeprecationWarning, stacklevel=2)
             return None
 
         cmd = self._cmd(GetTransactionData)
@@ -251,7 +332,7 @@ class TdxHq_API(BaseSocketClient):  # noqa
         :return: 条目列表 [{name, filename, filename_raw, start, length}, ...]
         """
         if market == TDXParams.MARKET_BJ:
-            warnings.warn("此接口暂时不支持北证A股", DeprecationWarning)
+            warnings.warn("此接口暂时不支持北证A股", DeprecationWarning, stacklevel=2)
             return None
 
         cmd = self._cmd(GetCompanyInfoCategory)
@@ -273,7 +354,7 @@ class TdxHq_API(BaseSocketClient):  # noqa
         :return: GBK 解码正文（replace，生僻字可见）
         """
         if market == TDXParams.MARKET_BJ:
-            warnings.warn("此接口暂时不支持北证A股", DeprecationWarning)
+            warnings.warn("此接口暂时不支持北证A股", DeprecationWarning, stacklevel=2)
             return None
 
         cmd = self._cmd(GetCompanyInfoContent)

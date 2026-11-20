@@ -238,12 +238,12 @@ class _FakeTickClient(TdxClient):
             return pd.DataFrame()
         # 两页语义在此简化为单页（rows<1000 短页终止）
         return pd.DataFrame([
-            # 平安银行 09:30 两笔 + 1 条竞价委托（bs_flag=8 应被剔除）
-            {"time": "09:30:00", "price": 11.0, "vol": 100.0, "trade_count": 2, "bs_flag": 0},
-            {"time": "09:30:10", "price": 11.1, "vol": 200.0, "trade_count": 3, "bs_flag": 0},
-            {"time": "09:15:00", "price": 0.0, "vol": 9999.0, "trade_count": 0, "bs_flag": 8},
+            # 平安银行 09:30 两笔 + 1 条竞价委托（bs_label="竞价委托" 应被剔除）
+            {"time": "09:30:00", "price": 11.0, "vol": 100.0, "trades": 2, "bs_label": "买"},
+            {"time": "09:30:10", "price": 11.1, "vol": 200.0, "trades": 3, "bs_label": "买"},
+            {"time": "09:15:00", "price": 0.0, "vol": 9999.0, "trades": 0, "bs_label": "竞价委托"},
         ]) if symbol == "sz.000001" else pd.DataFrame([
-            {"time": "09:30:00", "price": 8.0, "vol": 50.0, "trade_count": 1, "bs_flag": 0},
+            {"time": "09:30:00", "price": 8.0, "vol": 50.0, "trades": 1, "bs_label": "买"},
         ])
 
 

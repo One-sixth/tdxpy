@@ -52,6 +52,9 @@ class GetTransactionData(BaseParser):
             date = datetime.datetime.combine(datetime.date.today(), datetime.time(hour, minute, second))
 
             value = direction // 10000
+            # 港股/创业板（31/48）独立编码：nature 0=B / 256=S / 其他=中性，
+            # 不是「方向码×10000+秒」——拆分列置 None（2026-11-20）。
+            hk_style = market in [31, 48]
 
             if value == 0:
                 direction = 1
@@ -118,8 +121,9 @@ class GetTransactionData(BaseParser):
                         ("volume", volume),
                         ("zengcang", zengcang),
                         ("nature", nature),
-                        ("nature_mark", nature // 10000),
-                        ("nature_value", nature % 10000),
+                        # 多义字段拆分：期货/权益类 nature = 方向码×10000+秒；港股（31/48）不拆分
+                        ("nature_mark", None if hk_style else value),
+                        ("nature_value", None if hk_style else nature % 10000),
                         ("nature_name", nature_name),
                         ("direction", direction),
                     ]

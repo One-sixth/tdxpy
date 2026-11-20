@@ -90,6 +90,53 @@ class TestNewFormat(unittest.TestCase):
         self.assertEqual(lens["minute_051d_bj821001.bin"], 71)
 
 
+def _encode_varint(v):
+    """get_price 的逆运算（测试合成用）：首字节低 6 位 + 0x40 符号 + 0x80 续位。"""
+    sign = 0x40 if v < 0 else 0
+    m = abs(v)
+    out = bytearray([(m & 0x3F) | sign])
+    m >>= 6
+    while m:
+        out[-1] |= 0x80
+        out.append(m & 0x7F)
+        m >>= 7
+    return bytes(out)
+
+
+def _index_body(header_len=30, trips=((100, 0, 10), (5, 0, 20), (-8, 0, 30))):
+    """合成指数分时帧：头部无 close 锚点（全 0），记录流从 header_len 起。"""
+    body = bytearray(header_len)
+    struct.pack_into("<H", body, 0, len(trips))
+    for p, r, v in trips:
+        body += _encode_varint(p) + _encode_varint(r) + _encode_varint(v)
+    return bytes(body)
+
+
+class TestIndexRelaxedAnchor(unittest.TestCase):
+    """指数帧头无 close 锚点（2026-11-20 在线实测 sh.000001 off=86 / sz.399001 off=88）。
+
+    指数代码走放宽自检（精确对齐 + vol≥0 + 最平滑候选），股票代码仍严格。
+    """
+
+    def test_strict_anchor_misses(self):
+        body = _index_body()
+        parser = _make_parser(1, "000001")
+        num = struct.unpack("<H", body[:2])[0]
+        self.assertIsNone(parser._locate_records(body, num, strict=True))
+
+    def test_index_relaxed_parse(self):
+        body = _index_body()
+        prices = _make_parser(1, "000001").parseResponse(body)
+        self.assertEqual(len(prices), 3)
+        self.assertAlmostEqual(prices[-1]["price"], 0.97, places=6)  # (100+5-8)*0.01
+
+    def test_stock_keeps_strict(self):
+        """同一帧给股票代码：不放宽，返回空（防止垃圾帧被当行情）。"""
+        body = _index_body()
+        prices = _make_parser(0, "000001").parseResponse(body)
+        self.assertEqual(prices, [])
+
+
 class TestLegacyFallback(unittest.TestCase):
     """旧 6B 头格式（legacy 会话响应）兜底解析。"""
 

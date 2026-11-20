@@ -74,7 +74,7 @@ class TdxMacEx_API(BaseSocketClient):
 
     @last_ack_time
     def get_ex_ticks(self, market, code, date=0, start=0, count=1000):
-        """EX 逐笔成交（0x122F；字段语义差异见 ExTicksCmd docstring）。"""
+        """EX 逐笔成交（0x122F；字段语义差异与解码列见 ExTicksCmd docstring）。"""
         cmd = self._cmd(ExTicksCmd)
         cmd.setParams(market, code, date, start, count)
 

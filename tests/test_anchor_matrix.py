@@ -22,7 +22,6 @@ import pathlib
 import sys
 import unittest
 
-from tdxpy.exceptions import TdxFunctionCallError
 from tdxpy.exhq import TdxExHq_API
 from tdxpy.hq import TdxHq_API
 from tdxpy.mac import TdxMac_API
@@ -160,7 +159,7 @@ class TestStdBar(_AnchorBase):
     def test_std_bar(self):
         rows = self._by_kind("std_bar")
         self.assertGreater(len(rows), 0, "基线里没有 std_bar 锚点")
-        api = self._std()
+        self._std()  # 懒连接 + 建 bar 缓存（副作用，不取返回值）
         for a in rows:
             with self.subTest(anchor=a["id"]):
                 bar = self._bar_cache.on_date(a["market"], a["code"], a["date"])

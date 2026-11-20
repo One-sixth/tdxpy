@@ -17,8 +17,6 @@ from pathlib import Path
 from unittest import mock
 
 from tdxpy.parser.mac._frame import MAC_FRAME_HEADER_SIZE
-from tdxpy.parser.mac._frame import build_mac_frame
-from tdxpy.parser.mac.mac_ext import MEMBER_BASIC_BITS
 from tdxpy.parser.mac.mac_ext import MacAuctionCmd
 from tdxpy.parser.mac.mac_ext import MacBatchQuotesCmd
 from tdxpy.parser.mac.mac_ext import MacBelongBoardCmd
