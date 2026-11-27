@@ -6,6 +6,7 @@ from tdxpy.helper import get_price
 from tdxpy.helper import get_security_coefficient
 from tdxpy.helper import get_volume
 from tdxpy.parser.base import BaseParser
+from tdxpy.tick_fields import classify_std_asset
 
 
 class GetSecurityQuotesCmd(BaseParser):
@@ -81,8 +82,9 @@ class GetSecurityQuotesCmd(BaseParser):
             bid1, pos = get_price(body_buf, pos)
             ask1, pos = get_price(body_buf, pos)
 
-            bid_vol1, pos = get_price(body_buf, pos)
-            ask_vol1, pos = get_price(body_buf, pos)
+            # 一档量原始载荷：variant_6_bid/ask 个股=买卖一量、指数=涨跌家数（多义，勿当固定挂单量）
+            variant_6_bid, pos = get_price(body_buf, pos)
+            variant_6_ask, pos = get_price(body_buf, pos)
 
             bid2, pos = get_price(body_buf, pos)
             ask2, pos = get_price(body_buf, pos)
@@ -108,7 +110,9 @@ class GetSecurityQuotesCmd(BaseParser):
             bid_vol5, pos = get_price(body_buf, pos)
             ask_vol5, pos = get_price(body_buf, pos)
 
-            reversed_bytes4 = struct.unpack("<H", body_buf[pos : pos + 2])
+            # 2026-11-30 修复：struct.unpack 返回 tuple，此前未取 [0] 致输出
+            # `(5772,)` 列表而非标量，下游数值运算会出错。
+            reversed_bytes4 = struct.unpack("<H", body_buf[pos : pos + 2])[0]
             pos += 2
 
             reversed_bytes5, pos = get_price(body_buf, pos)
@@ -145,8 +149,8 @@ class GetSecurityQuotesCmd(BaseParser):
                     ("reversed_bytes3", reversed_bytes3),
                     ("bid1", self._cal_price(price, bid1, coefficient)),
                     ("ask1", self._cal_price(price, ask1, coefficient)),
-                    ("bid_vol1", bid_vol1),
-                    ("ask_vol1", ask_vol1),
+                    ("bid_vol1", variant_6_bid),
+                    ("ask_vol1", variant_6_ask),
                     ("bid2", self._cal_price(price, bid2, coefficient)),
                     ("ask2", self._cal_price(price, ask2, coefficient)),
                     ("bid_vol2", bid_vol2),
@@ -172,6 +176,30 @@ class GetSecurityQuotesCmd(BaseParser):
                     ("active2", active2),
                 ]
             )
+
+            # 指数盘口字段语义错位（2026-11-27 实证）：bid_vol1/ask_vol1 实为涨跌家数、
+            # 其余档位量/价与 cur_vol 无效。按「错误语义不传递」：指数行清空这些列，
+            # 真值写入新增的 up_count/down_count（对齐 mac_bars 列名）；个股行全保留。
+            # 判定用 classify_std_asset（权威，含 SH 881/99x 全段；_is_index_code 自 2026-11-28 起为其薄包装、同口径含 881）。
+            asset_class = classify_std_asset(market, code)
+            is_index = asset_class == "index"
+            if is_index:
+                one_stock["up_count"] = variant_6_bid
+                one_stock["down_count"] = variant_6_ask
+                for key in ("bid_vol1", "ask_vol1", "bid_vol2", "ask_vol2",
+                            "bid_vol3", "ask_vol3", "bid_vol4", "ask_vol4",
+                            "bid_vol5", "ask_vol5", "bid1", "ask1", "bid2", "ask2",
+                            "bid3", "ask3", "bid4", "ask4", "bid5", "ask5", "cur_vol"):
+                    one_stock[key] = None
+            else:
+                one_stock["up_count"] = None
+                one_stock["down_count"] = None
+
+            # reversed_bytes3=开盘金额/100 仅个股模板成立（2026-11-30 盘中铁证）：
+            # ETF 510300 rb3=0 但当日成交117亿（开盘额不可能0）、债券 019547 rb3=90
+            # 异常 → fund/bond 清 None（仅对有铁证的两类动手，preferred 等未实测不动）。
+            if asset_class in ("fund", "bond"):
+                one_stock["reversed_bytes3"] = None
 
             stocks.append(one_stock)
 

@@ -113,9 +113,10 @@ def _index_body(header_len=30, trips=((100, 0, 10), (5, 0, 20), (-8, 0, 30))):
 
 
 class TestIndexRelaxedAnchor(unittest.TestCase):
-    """指数帧头无 close 锚点（2026-11-20 在线实测 sh.000001 off=86 / sz.399001 off=88）。
+    """指数锚点非精确相等时走放宽自检（合成帧头部全 0，strict 必失败）。
 
-    指数代码走放宽自检（精确对齐 + vol≥0 + 最平滑候选），股票代码仍严格。
+    指数代码走放宽自检（精确对齐 + vol≥0 + 相邻差分最平滑候选），股票代码仍严格。
+    真实帧 off=90/71/86 与末价断言见 test_minute_index_anchor.py（2026-11-28）。
     """
 
     def test_strict_anchor_misses(self):

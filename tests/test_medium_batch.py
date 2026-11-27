@@ -90,10 +90,10 @@ class TestMacCapitalFlowCmd(unittest.TestCase):
         # net 派生 = in - out
         self.assertEqual(r["main_net"], round(571687424.0 - 667261440.0, 2))
         self.assertEqual(r["retail_net"], round(1117462784.0 - 1021854976.0, 2))
-        # 行2 = 5 日六值（flow5d_0..5，保守命名）
-        self.assertEqual(r["flow5d_0"], 5751492096.0)
-        self.assertEqual(r["flow5d_5"], 380867680.0)
-        self.assertNotIn("flow5d_6", r)
+        # 行2 = 5 日六值（2026-11-29 已定性改名）
+        self.assertEqual(r["buy_amount_5d"], 5751492096.0)
+        self.assertEqual(r["small_net_5d"], 380867680.0)
+        self.assertNotIn("flow5d_0", r)
 
     def test_synthetic_body(self):
         """合成响应：net 派生 / flow5d 补齐 / 浮点化。"""
@@ -107,7 +107,10 @@ class TestMacCapitalFlowCmd(unittest.TestCase):
         r = rows[0]
         self.assertEqual(r["main_net"], 60.0)
         self.assertEqual(r["retail_net"], 30.0)
-        self.assertEqual([r[f"flow5d_{i}"] for i in range(6)], [500.0, 200.0, -10.0, 20.0, -30.0, 40.0])
+        self.assertEqual(
+            [r[k] for k in ["buy_amount_5d", "sell_amount_5d", "xlarge_net_5d",
+                            "large_net_5d", "mid_net_5d", "small_net_5d"]],
+            [500.0, 200.0, -10.0, 20.0, -30.0, 40.0])
 
     def test_defense(self):
         cmd = MacCapitalFlowCmd(_FakeClient())
@@ -126,6 +129,22 @@ class TestMacCapitalFlowCmd(unittest.TestCase):
         struct.pack_into("<H", short, 23, len(short) - 27)
         self.assertEqual(cmd.parseResponse(bytes(short)), [])
 
+    def test_snapshot_unknown_field_name(self):
+        """0x122A 快照第 6 个 f 是未知字段，列名不得再叫 momentum（2026-11-29 定性改名）。"""
+        from tdxpy.parser.mac.mac_ext import MacSymbolInfoCmd
+        # 用合成 body 构造最小合法 0x122A 响应
+        import struct as _s
+        head = _s.pack("<H22s44s", 1, b"000001".ljust(22, b"\x00"), "平安".encode("gbk").ljust(44, b"\x00"))
+        body = _s.pack("<III6fIfII", 20261127, 153000, 100, 10.0, 10.1, 10.2, 9.9, 10.0, 0.3191, 100000, 1000000.0, 50000, 50000)
+        frame = b"\x00" * 8 + head + b"\x00" * 20 + body + b"\x00" * 68
+        cmd = MacSymbolInfoCmd(_FakeClient())
+        rows = cmd.parseResponse(frame)
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertIn("unknow_snap_f6", r)
+        self.assertNotIn("momentum", r)
+        self.assertEqual(r["unknow_snap_f6"], 0.3191)
+
     def test_row2_short_falls_back(self):
         """复审 F1 回归锁：行2 不足 6 值 → 告警并按实际输出（不炸、不丢行1）。"""
         cmd = MacCapitalFlowCmd(_FakeClient())
@@ -135,8 +154,8 @@ class TestMacCapitalFlowCmd(unittest.TestCase):
         rows = cmd.parseResponse(bytes(body))
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["main_net"], -1.0)   # 行1 正常解析
-        self.assertEqual(rows[0]["flow5d_2"], 7.0)    # 行2 按实际输出
-        self.assertNotIn("flow5d_3", rows[0])
+        self.assertEqual(rows[0]["xlarge_net_5d"], 7.0)  # 行2 按实际输出
+        self.assertNotIn("large_net_5d", rows[0])
 
 
 # ---------------------------------------------------------------------------

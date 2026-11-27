@@ -84,7 +84,7 @@ class TestStdRealtimeDecode(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["asset_class"], "stock")
         # 实时分笔的 num 字段填入 trades（具体值取决于 varint 编码，这里只锁语义列已接通）
-        self.assertEqual(rows[0]["trade_count_kind"], "trades")
+        self.assertEqual(rows[0]["variant_1_kind"], "trades")
         self.assertIsNotNone(rows[0]["trades"])
 
 

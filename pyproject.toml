@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "tdxpy"
-version = "0.2.7"
+version = "0.2.8"
 description = "通达信数据读取接口."
 authors = ["bopo <ibopo@126.com>"]
 readme = "README.md"
@@ -55,9 +55,6 @@ log_cli = 1
 [tool.commitizen]
 tag_format = "v$version"
 annotated_tag = true
-changelog_file = "docs/history.md"
-changelog_incremental = true
-update_changelog_on_bump = true
 version_provider = "poetry"
 version_files = [
     "tdxpy/__init__.py:__version__",

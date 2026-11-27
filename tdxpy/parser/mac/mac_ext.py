@@ -23,11 +23,18 @@
 0x1237 市场异动
   请求 22B：``<HH2xH2xH5H``（market, start, count≤600, 1, 200, 30, 40, 50, 200；
   格式串逐字符展开含 9 个 H，头段+参数共 22B；后 5 个参数语义待探，参考实现原样传递）。响应：count@0 ``<H`` + 每条 32B：
-  ``<H6sBBBHH``（market/code6/type@9/idx@11/z@13）+ 13B 数据区
-  （B 未知 + B 未知 + f32 触发时点价 + f32 触发时点额(万元) + 3B 未定）
+  ``<H6sBBBHH``（market/code6/type@9/idx@11/z@13）+ 14B 数据区
+  （b1 + b2 + f32 触发时点价 + f32 触发时点量(手) + 3B 未定）
   + pad@28 + ``<BH``(hour, minute_bcd BCD)@29；尾部 GBK 逗号分隔名字表。
-  ⚠️ price/amount 是**异动触发时点快照**（000530 触发价 7.02 vs 当日开盘 7.66；
+  ⚠️ price/unmatched_vol 是**异动触发时点快照**（000530 触发价 7.02 vs 当日开盘 7.66；
   竞价时段为虚拟撮合值），非全天口径；type 0x13 竞价试买 price=0。
+  ⚠️ 第 4 个 f32 旧标"额(万元)"是错的：实为**触发时点量(手)**。输出列 2026-11-29 改名
+  ``unmatched_vol``，禁叫 amount（语义错误的列不允许存在）。
+  ⚠️ 该列真实语义按 b2 分型（2026-11-30 开市 oracle 定案，详见类级 docstring 与
+  ``_UNUSUAL_QTY_KIND``）：**仅 type=20（竞价涨跌）** 时按 b2——b2∈{2,4}=未匹配量
+  （±2 容差 100%）、b2∈{1,5}=委托总量（触发时点快照、近似，深圳 93%/上海 57%）；
+  其余 type 该字节全值域、不分型（qty_kind=None）。b1 疑方向位有反例、不解读。
+  b1/b2 为原始输出列（此前被丢弃，2026-11-30 修复）。仅竞价类 type=20 有非零量值。
   类型码表（pytdxdata 还原）：0x03 主力买卖 0x04 加速拉升 0x05 加速下跌
   0x06 低位反弹 0x07 高位回落 0x08 撑杆跳高 0x09 平台跳水 0x0A 单笔冲涨跌
   0x0B 区间放量 0x0C 区间缩量 0x10 大单托盘 0x11 大单压盘 0x12 大单锁盘
@@ -37,15 +44,19 @@
   请求 40B：``<H22sI12x``（market, code, 1）。
   响应：头 8B + @8 ``<H22s44s``（market/code22/name44）+ @96
   ``<III6fIfII``（date yyyymmdd / time HHMMSS / activity 快照笔数=官方 ItemNum /
-  pre_close/open/high/low/close/momentum 共 6f / vol <I / amount <f /
-  in_vol 内盘 <I / out_vol 外盘 <I）+ @148 起 68B 尾部未定（不作字段，落 unknow_bytes）。
+  pre_close/open/high/low/close/unknow_snap_f6 共 6f / vol <I / amount <f /
+  in_vol 内盘 <I / out_vol 外盘 <I）+ @148 起 68B 尾部（2026-11-29 已定型 5 字段：
+  段内 34/38/42 f32=量比/换手率/均价，54/58 u16=涨跌家数仅指数模板；其余仍 unknow_bytes）。
   000001 全字段与 std quotes 交叉验证逐值一致；activity 与官方 ItemNum 10 只股票逐值
-  相等（2026-11-20）；momentum 收盘后恒 0，盘中语义待验（暂按原样输出）。
+  相等（2026-11-20）；第 6 个 f 语义未知（2026-11-29 调查：指数模板有值、个股恒 0，
+  疑似与盘后交易/交易日口径有关，待盘中 oracle），列名 unknow_snap_f6（不再叫 momentum，
+  避免误导为动量；0x122D 分时第5字段虽被第三方叫 momentum，实测为持仓量/内部 ID，亦非动量）。
 """
 import struct
 from collections import OrderedDict
 
 from tdxpy.frame_residue import residue_hex
+from tdxpy.helper import is_index_code
 from tdxpy.logger import logger
 from tdxpy.parser.base import BaseParser
 from tdxpy.parser.mac._frame import build_ex_frame
@@ -192,6 +203,14 @@ def _parse_members_response(body, cmd_name="0x122C"):
             ("total", total),
         ])
         row.update(fields)
+        # HK_INDEX(27) 快照 vol 是千元金额（2026-11-28 全谱 oracle 定案：38/38 标的
+        # vol×1000=amount，TQ HSI.HI 复现）——方案 A：清 None，真值已在 amount 列（元）。
+        # std 通道 market 仅 0/1/2 不命中；非27 EX 指数(62/102)与个股/期货是真量，保留。
+        if market == 27 and "vol" in row:
+            # 仅当 amount 位同在被请求时才清 vol（默认 8 位含 0x07；自定义 bits 若只请求
+            # vol 不清——否则唯一数值被清成 None、注释"真值已在 amount 列"前提不成立）。
+            if "amount" in row:
+                row["vol"] = None
         results.append(row)
         n += 1
         if truncated:
@@ -289,7 +308,16 @@ class MacAuctionCmd(BaseParser):
 # ---------------------------------------------------------------------------
 
 _UNUSUAL_HEAD = struct.Struct("<H6sBBBHH")
-_UNUSUAL_DATA = struct.Struct("<BBffi")  # 13B：B 未知 + B 未知 + f32 价 + f32 额(万) + 3B 未定（i32 容纳 3B pad）
+_UNUSUAL_DATA = struct.Struct("<BBffi")  # 13B：b1 + b2 + f32 价 + f32 触发量(手) + 3B 未定（i32 容纳 3B pad）
+
+#: 0x1237 触发量列的语义分型（2026-11-30 开市 oracle 定案）：
+#: 该列（unmatched_vol）在不同 b2 下装不同语义，只在 type=20（竞价涨跌，
+#: 0x14）时按 b2 分型；其余 type 该字节是全值域、不编码语义 → None。
+#: b2∈{2,4}=未匹配量 |unmatched|（深圳+上海 ±2 容差 100%）；
+#: b2∈{1,5}=委托总量 matched+|unmatched|（深圳 93%、上海 57%，时点差）。
+#: b1 疑方向位（b2=1/5 样本中 b1=1→unmatched>0），但有反例，原样保留不解读。
+_UNUSUAL_QTY_KIND = {1: "委托总量", 5: "委托总量", 2: "未匹配量", 4: "未匹配量"}
+_UNUSUAL_TYPE_QTY_KIND = 0x14  # 竞价涨跌；只有此 type 的 b2 具分型语义
 
 #: 异动类型码表（pytdxdata 还原；0x13 竞价试买 price=0 实测互证）。
 #: ⚠️ 全天拉取（批次六冒烟 2026-10-21）实测还有码表外类型：0x15(21)/0x16(22)/
@@ -315,7 +343,15 @@ UNUSUAL_TYPES = {
 
 
 class MacUnusualCmd(BaseParser):
-    """市场异动列表（0x1237；count≤600/页，start 翻页；price/amount 为触发时点快照）。"""
+    """市场异动列表（0x1237；count≤600/页，start 翻页；price/unmatched_vol 为触发时点快照）。
+
+    ``unmatched_vol``=触发时点量(手，旧名 ``amount`` 语义错误已改，2026-11-29)。
+    该列真实语义看 ``qty_kind``（2026-11-30 开市 oracle 定案）：仅 type=20
+    （竞价涨跌 0x14）时按原始 ``b2`` 分型——b2∈{2,4}=未匹配量、b2∈{1,5}=
+    委托总量；其余 type 该字节是全值域、``qty_kind=None``（不分型）。``b1``
+    疑方向位但有反例，原样保留不解读。b1/b2 此前被解析器丢弃（列语义不自洽
+    根因），2026-11-30 修复为输出列。
+    """
 
     def setParams(self, market=0, start=0, count=600):
         """
@@ -347,7 +383,8 @@ class MacUnusualCmd(BaseParser):
         for i in range(count):
             off = 2 + i * 32
             market, code_b, _p1, utype, _p2, _idx, _z = _UNUSUAL_HEAD.unpack_from(body, off)
-            b1, b2, price, amount, _pad3 = _UNUSUAL_DATA.unpack_from(body, off + 15)
+            # variant_7=0x1237 触发量 f32（多义：b2∈{2,4}未匹配量/{1,5}委托总量/其余触发时点量）
+            b1, b2, price, variant_7, _pad3 = _UNUSUAL_DATA.unpack_from(body, off + 15)
             hour, min_bcd = struct.unpack_from("<BH", body, off + 29)
             results.append(OrderedDict([
                 ("market", market),
@@ -356,7 +393,13 @@ class MacUnusualCmd(BaseParser):
                 ("type", utype),
                 ("type_name", UNUSUAL_TYPES.get(utype, str(utype))),
                 ("price", round(float(price), 4)),
-                ("amount", round(float(amount), 2)),
+                # 旧列名 amount 语义错误（实为触发时点量/手，非成交额）——2026-11-29 改名。
+                # 该列真实语义看 qty_kind（按 b2 分型）；列名保留避免破坏性改名。
+                ("unmatched_vol", round(float(variant_7), 2)),
+                ("b1", int(b1)),   # 疑方向位，未定性，原样保留不解读
+                ("b2", int(b2)),   # 触发量分型位（仅 type=0x14 具语义）
+                ("qty_kind", _UNUSUAL_QTY_KIND.get(b2)
+                 if utype == _UNUSUAL_TYPE_QTY_KIND else None),
                 ("time", f"{hour:02d}:{min_bcd // 100:02d}:{min_bcd % 100:02d}"),
             ]))
         return results
@@ -367,14 +410,22 @@ class MacUnusualCmd(BaseParser):
 # ---------------------------------------------------------------------------
 
 _SNAP_HEAD = struct.Struct("<H22s44s")
-_SNAP_BODY = struct.Struct("<III6fIfII")  # date/time/activity + 6f(pre..momentum) + vol(u32)/amount(f)/in/out(u32)
+_SNAP_BODY = struct.Struct("<III6fIfII")  # date/time/activity + 6f(pre..unknow_snap_f6) + vol(u32)/amount(f)/in/out(u32)
 
 
 class MacSymbolInfoCmd(BaseParser):
     """个股特征快照（0x122A；OHLC/量额与 std quotes 交叉验证一致，另含内外盘与 activity）。
 
     ``activity`` = **快照笔数**（官方 ItemNum，2026-11-20 10 只股票逐值相等）；
-    ``momentum`` 收盘后恒 0，盘中语义待验。
+    ``unknow_snap_f6`` = 第 6 个 float32，语义未知（指数模板有值、个股恒 0；
+    疑似盘后交易/交易日口径，待盘中 oracle；2026-11-29 由 momentum 改名，
+    0x122D 分时第5字段虽被第三方叫 momentum，实测为持仓量/内部 ID，本字段亦非动量）。
+
+    尾部 68B（帧内 148:216）2026-11-29 离线调查已定型 5 字段（oracle 13 标的逐值命中）：
+    段内 34:4 量比 ``volume_ratio``、38:4 换手率 ``turnover_rate``、42:4 均价 ``avg_price``
+    （f32，个股+指数通用）；54:2/58:2 上涨/下跌家数 ``up_count``/``down_count``（u16，
+    **仅指数/板块模板**；个股该位是大整数片段，禁套用）。f3/f4（段内 46/50 内外盘均价
+    候选，误差 0.4~2.8% 未定型）与段内 0-33/60-67 仍进 ``unknow_bytes`` 透传，严禁强命名。
     """
 
     def setParams(self, market, code):
@@ -392,13 +443,43 @@ class MacSymbolInfoCmd(BaseParser):
             logger.warning(f"0x122A 响应过短（len={len(body)}），返回空")
             return []
         market, code_b, name_b = _SNAP_HEAD.unpack_from(body, 8)
-        (date, t, activity, pre, opn, high, low, close, momentum,
+        (date, t, activity, pre, opn, high, low, close, unknow_snap_f6,
          vol, amount, in_vol, out_vol) = _SNAP_BODY.unpack_from(body, 96)
-        residue = residue_hex(body, [(8, 76), (96, 148)])
+
+        # 尾部 68B（帧内 148:216）已定型字段（2026-11-29 离线 oracle）。
+        # 按帧实际长度防御：短帧无 tail 时具名字段为 None，不崩。
+        code_str = code_b.decode("gbk", "replace").rstrip("\x00")
+        volume_ratio = turnover_rate = avg_price = None
+        up_count = down_count = None
+        consumed = []  # tail 内已被具名消费的绝对区间（frame_residue 用绝对偏移）
+        if len(body) >= 148 + 46:  # tail 段内 42:4 完整
+            volume_ratio = round(struct.unpack_from("<f", body, 148 + 34)[0], 6)
+            turnover_rate = round(struct.unpack_from("<f", body, 148 + 38)[0], 6)
+            avg_price = round(struct.unpack_from("<f", body, 148 + 42)[0], 4)
+            consumed.append((148 + 34, 148 + 46))
+        # 涨跌家数仅指数/板块模板：个股该位是大整数片段，禁止具名套用（fail-closed）。
+        if len(body) >= 148 + 60:
+            try:
+                index_like = is_index_code(market, code_str)
+            except NotImplementedError:
+                # 未登记代码段：不崩、不外推家数语义（保留 residue），但显式日志可见，
+                # 不静默吞异常——等待新代码段登记后再补分支。
+                logger.debug("0x122A 未登记代码段 market=%s code=%s，涨跌家数不具名（保留 residue）",
+                             market, code_str)
+                index_like = False
+            if index_like:
+                up_count = int(struct.unpack_from("<H", body, 148 + 54)[0])
+                down_count = int(struct.unpack_from("<H", body, 148 + 58)[0])
+                # 只消费两个 u16 各自 2B；段内 56-57（绝对 204-206）无字段认领，
+                # 留给 unknow_bytes 透传（未定型字节一律透传，禁止静默吞掉）。
+                consumed.append((148 + 54, 148 + 56))
+                consumed.append((148 + 58, 148 + 60))
+
+        residue = residue_hex(body, [(8, 76), (96, 148)] + consumed)
         self.unknow_bytes = residue
         return [OrderedDict([
             ("market", market),
-            ("code", code_b.decode("gbk", "replace").rstrip("\x00")),
+            ("code", code_str),
             ("name", name_b.decode("gbk", "replace").rstrip("\x00")),
             ("date", int(date)),
             ("time", int(t)),
@@ -408,11 +489,16 @@ class MacSymbolInfoCmd(BaseParser):
             ("high", round(float(high), 4)),
             ("low", round(float(low), 4)),
             ("close", round(float(close), 4)),
-            ("momentum", round(float(momentum), 4)),  # 实测 0.0 待定性
+            ("unknow_snap_f6", round(float(unknow_snap_f6), 4)),  # 未知字段，非动量（待盘中 oracle）
             ("vol", int(vol)),
             ("amount", round(float(amount), 2)),
             ("in_vol", int(in_vol)),
             ("out_vol", int(out_vol)),
+            ("volume_ratio", volume_ratio),
+            ("turnover_rate", turnover_rate),
+            ("avg_price", avg_price),
+            ("up_count", up_count),
+            ("down_count", down_count),
             ("unknow_bytes", residue),
         ])]
 
@@ -426,7 +512,8 @@ class MacBelongBoardCmd(BaseParser):
 
     2026-10-20 在线实测（批次六）：000001 返回 13 个所属板块（深圳板块/跨境支付
     CIPS/…/全国性银行），JSON 每行 9 列：[类别序号, market, 板块码 880/881xxx,
-    板块名, close, pre_close, flag_a, flag_b, flag_c]（后三个小整数语义未定）。
+    板块名, close, pre_close, unknow_a, unknow_b, unknow_c]（后三个小整数语义未定，
+    2026-11-30 从 flag_a/b/c 改名，实验数据见 `untrack/investigation/语义列实验数据台账.md`）。
     ⚠️ 帧头 flag：参考实现用 0x01（EX flag），实测本命令在 MAC 服务器上
     0x1C 与 0x01 等价返回（又一例 flag 非硬校验）——落地统一用 0x1C（MAC 族一致）。
     """
@@ -475,9 +562,12 @@ class MacBelongBoardCmd(BaseParser):
                 ("board_name", str(row[3])),
                 ("close", round(float(row[4] or 0), 4)),
                 ("pre_close", round(float(row[5] or 0), 4)),
-                ("flag_a", str(row[6]) if len(row) > 6 else ""),
-                ("flag_b", str(row[7]) if len(row) > 7 else ""),
-                ("flag_c", str(row[8]) if len(row) > 8 else ""),
+                # 2026-11-30：flag_a/b/c 正面语义均未定（a=板块级属性非个股、
+                # b 恒0、c "主板块(=行业)"证伪 38.7% 非行业）→ 彻底改名 unknow_a/b/c
+                # （项目 unknow_ 惯例），不保留旧名避免误导。实验数据见 `untrack/investigation/语义列实验数据台账.md`。
+                ("unknow_a", str(row[6]) if len(row) > 6 else ""),
+                ("unknow_b", str(row[7]) if len(row) > 7 else ""),
+                ("unknow_c", str(row[8]) if len(row) > 8 else ""),
             ]))
         return results
 
@@ -498,9 +588,11 @@ class MacCapitalFlowCmd(BaseParser):
       main_net = main_in - main_out 即当日主力净额（与 std 0x0FFC 同量级旁证，
       eltdx docs/methods/0x0ffc 实测 sh600900 两通道同为 -1.49 亿量级）。
       量级 sanity：|net| < 当日成交额，四样本全过。
-    - 行2（6 值）= 5 日累计口径（[0]/[1] ≈ 行1 对应值 ×4.4~7 实锤）；[2..5]
-      精确语义未定性（eltdx 猜 [3]=large_5d/[4]=mid_5d 不可靠，[2]≠[0]-[1]），
-      保守输出 flow5d_0..flow5d_5 原始值，待对照第三方数据源校准后命名。
+    - 行2（6 值）= 5 日累计口径，2026-11-29 四路调查定性（东财双接口互证 +
+      40 只×24 排列唯一最优 + 三恒等式）：buy_amount_5d/sell_amount_5d =
+      5 日主动买/卖总额（之和=5日成交额），xlarge_net_5d/large_net_5d/
+      mid_net_5d/small_net_5d = 超大/大/中/小单净额（四者相加≈0）。
+      与东财分档阈值不同、非逐值等价；eltdx 旧猜 [3]/[4] 证实正确。
     """
 
     REPORT_NAME = b"Stock_ZJLX"
@@ -558,8 +650,10 @@ class MacCapitalFlowCmd(BaseParser):
         if isinstance(five_days, (list, tuple)):
             if len(five_days) < 6:
                 logger.warning(f"0x1218(ZJLX) 行2 期望 6 值，收到 {len(five_days)} 值（服务器截断？），按实际输出")
-            for i, v in enumerate(five_days[:6]):
-                row[f"flow5d_{i}"] = _f(v)
+            flow5d_keys = ["buy_amount_5d", "sell_amount_5d", "xlarge_net_5d",
+                           "large_net_5d", "mid_net_5d", "small_net_5d"]
+            for key, v in zip(flow5d_keys, five_days[:6]):
+                row[key] = _f(v)
         else:
-            logger.warning(f"0x1218(ZJLX) 行2 非数组（{type(five_days).__name__}），flow5d 列缺省")
+            logger.warning(f"0x1218(ZJLX) 行2 非数组（{type(five_days).__name__}），5日资金流列缺省")
         return [row]

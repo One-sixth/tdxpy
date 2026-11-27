@@ -208,8 +208,8 @@ class TestFacadeStd(unittest.TestCase):
         self.assertEqual(len(df), 0)
         self.assertEqual(list(df.columns), [
             "time", "price", "vol", "asset_class", "bs_label", "direction",
-            "bs_second", "time_bs", "trade_count_kind", "trades",
-            "avg_price", "position_change", "unknow_1", "unknow_2", "unknow_bytes",
+            "bs_second", "time_bs", "variant_1_kind", "trades",
+            "avg_price", "position_change", "amount", "unknow_1", "unknow_2", "unknow_bytes",
         ])
 
     # ---- 快照 ----

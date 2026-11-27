@@ -131,21 +131,27 @@ class TdxExHq_API(BaseSocketClient):  # noqa
         return cmd.call_api()
 
     @last_ack_time
-    def get_transaction_data(self, market, code, start=0, count=1800):
+    def get_transaction_data(self, market, code, start=0, count=1800,
+                             ignore_invalid_second=False, ignore_invalid_time=False):
         """
         分笔数据
         :param market:
         :param code:
         :param start:
         :param count:
+        :param ignore_invalid_second: True 时秒位越界置 None（默认 False=raise）
+        :param ignore_invalid_time: True 时分越界置 None（默认 False=raise）
         :return:
         """
         cmd = self._cmd(GetTransactionData)
-        cmd.setParams(market, code, start=start, count=count)
+        cmd.setParams(market, code, start=start, count=count,
+                      ignore_invalid_second=ignore_invalid_second,
+                      ignore_invalid_time=ignore_invalid_time)
         return cmd.call_api()
 
     @last_ack_time
-    def get_history_transaction_data(self, market, code, date, start=0, count=1800):
+    def get_history_transaction_data(self, market, code, date, start=0, count=1800,
+                                     ignore_invalid_second=False, ignore_invalid_time=False):
         """
         分笔历史数据
         :param market:
@@ -153,10 +159,14 @@ class TdxExHq_API(BaseSocketClient):  # noqa
         :param date:
         :param start:
         :param count:
+        :param ignore_invalid_second: True 时秒位越界置 None（默认 False=raise）
+        :param ignore_invalid_time: True 时分越界置 None（默认 False=raise）
         :return:
         """
         cmd = self._cmd(GetHistoryTransactionData)
-        cmd.setParams(market, code, date, start=start, count=count)
+        cmd.setParams(market, code, date, start=start, count=count,
+                      ignore_invalid_second=ignore_invalid_second,
+                      ignore_invalid_time=ignore_invalid_time)
         return cmd.call_api()
 
     @last_ack_time

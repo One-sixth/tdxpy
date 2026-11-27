@@ -212,7 +212,7 @@ class TestUnusualCmd(unittest.TestCase):
         self.assertEqual(r0["type"], 0x14)
         self.assertEqual(r0["type_name"], "竞价涨跌")
         self.assertAlmostEqual(r0["price"], 2.09, places=3)
-        self.assertAlmostEqual(r0["amount"], 2879.0, places=1)
+        self.assertAlmostEqual(r0["unmatched_vol"], 2879.0, places=1)  # 竞价量(手)，旧名 amount 语义错误已改
         self.assertEqual(r0["time"], "09:15:00")
         # 第 2 条：000530 冰山冷热 7.02（触发时点价 f32=7.01999…，当日开盘 7.66——快照口径实锤）
         self.assertEqual((rows[1]["code"], rows[1]["name"]), ("000530", "冰山冷热"))

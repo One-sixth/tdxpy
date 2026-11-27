@@ -62,10 +62,17 @@ class MacMinuteCmd(BaseParser):
 
         asset_class = getattr(self, "asset_class", None)
         has_position = asset_class in ("futures", "option")
+        # A 股指数分时 0x122D 的 variant_3 位实为成交额/100（百元），无成交量语义 → vol=None、amount=variant_3×100。
+        # HK_INDEX(27) EX 分时的 variant_3 位实为成交额/1000（千元）→ vol=None、amount=variant_3×1000。
+        # 其他 EX 指数市场（62/102/12 等）是真量，禁止清空。
+        ex_channel = getattr(self, "_EX_CHANNEL", False)
+        index_like = asset_class == "index" and not ex_channel
+        ex27 = asset_class == "index" and ex_channel and getattr(self, "market", -1) == 27
+        vol_factor = 1000.0 if ex27 else 100.0
         points = []
         for i in range(count):
             offset = 35 + i * 18
-            minutes, price, avg, vol, field5 = struct.unpack_from("<HffIf", body, offset)
+            minutes, price, avg, variant_3, variant_4 = struct.unpack_from("<HffIf", body, offset)
             points.append(
                 OrderedDict(
                     [
@@ -73,7 +80,8 @@ class MacMinuteCmd(BaseParser):
                         ("minute", minutes % 60),
                         ("price", price),
                         ("avg_price", avg),
-                        ("vol", float(vol)),
+                        ("vol", None if (index_like or ex27) else float(variant_3)),
+                        ("amount", float(variant_3) * vol_factor if (index_like or ex27) else None),
                         ("time", "%02d:%02d" % (minutes // 60 % 24, minutes % 60)),
                         ("asset_class", asset_class),
                         # 期货/期权：第 5 个 4 字节是 **u32 持仓量**（按 float 读会得到 denormal
@@ -81,7 +89,7 @@ class MacMinuteCmd(BaseParser):
                         # 50ETF购2800=30,608、HO 期权=21）。
                         # 其余品种该字段非行情数据（A 股 0 / 港股 0 / 美股为内部 ID）。
                         ("position",
-                         struct.unpack("<I", struct.pack("<f", field5))[0] if has_position else None),
+                         struct.unpack("<I", struct.pack("<f", variant_4))[0] if has_position else None),
                     ]
                 )
             )

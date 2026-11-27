@@ -1,4 +1,4 @@
-__version__ = "0.2.7"
+__version__ = "0.2.8"
 __author__ = "bopo.wang <ibopo@126.com>"
 
 __all__ = ["TdxClient", "ServerPool", "Affair", "ExMarket", "StdMarket", "ex_market_table"]

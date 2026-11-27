@@ -212,3 +212,32 @@ SECURITY_COEFFICIENT = {
     "BJ_PREFERRED": [0.0001, 1.0],
     "BJ_INDEX": [0.01, 1.0],
 }
+
+
+# 指数/非指数品种类型派生集合（2026-11-28 判定口径统一）。派生自唯一权威表
+# SECURITY_COEFFICIENT，禁止反向 import helper（防环）。新增类型会自动归 NON_INDEX
+# → 静默走个股命令，评审新类型时必须显式确认路由归属。
+INDEX_TYPES = frozenset(k for k in SECURITY_COEFFICIENT if k.endswith("_INDEX"))
+NON_INDEX_TYPES = frozenset(SECURITY_COEFFICIENT) - INDEX_TYPES
+assert INDEX_TYPES.isdisjoint(NON_INDEX_TYPES)
+assert INDEX_TYPES | NON_INDEX_TYPES == frozenset(SECURITY_COEFFICIENT)
+
+# 品种大类映射（2026-11-28 判定口径统一）：从唯一权威表 SECURITY_COEFFICIENT
+# 的类型名后缀派生，供 tick_fields.classify_std_asset 使用。新增类型若后缀
+# 不匹配任何已知大类 → asset_class=None → import 期 assert 失败，强制补登记。
+_ASSET_CLASS_SUFFIXES = (
+    ("_INDEX", "index"),
+    ("_FUND", "fund"),
+    ("_BOND", "bond"),
+    ("_PREFERRED", "preferred"),
+    ("_STOCK", "stock"),
+)
+ASSET_CLASS_BY_TYPE = {
+    key: next((cls for suffix, cls in _ASSET_CLASS_SUFFIXES if key.endswith(suffix)), None)
+    for key in SECURITY_COEFFICIENT
+}
+assert all(ASSET_CLASS_BY_TYPE.values()), (
+    "品种类型无法派生 asset_class："
+    f"{[k for k, v in ASSET_CLASS_BY_TYPE.items() if v is None]}"
+)
+assert set(ASSET_CLASS_BY_TYPE) == set(SECURITY_COEFFICIENT)

@@ -2,7 +2,7 @@
 import struct
 from collections import OrderedDict
 
-from tdxpy.helper import get_price, get_security_coefficient
+from tdxpy.helper import get_price, get_security_coefficient, is_index_code
 from tdxpy.parser.base import BaseParser
 
 
@@ -20,6 +20,13 @@ class GetHistoryMinuteTimeData(BaseParser):
         :return:
         """
         self.coefficient = get_security_coefficient(market=market, code=code)
+        # 2026-11-28 判定统一走 helper.is_index_code（权威号段表 + market 维度，未知段 raise）。
+        # 禁止静默兜底：try 只包 int(market) 合法性检查；is_index_code 的 raise 原样冒出。
+        try:
+            int(market)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"指数段判定需要合法 market（0/1/2），收到 {market!r}") from exc
+        self.index_like = is_index_code(market, code)
 
         if (type(date) is str) or (type(date) is bytes):
             date = int(date)
@@ -46,15 +53,24 @@ class GetHistoryMinuteTimeData(BaseParser):
         # 跳过了4个字节，实在不知道是什么意思
         pos += 6
         prices = []
+        # 指数历史分时 0x0FB4 的 variant_3 位同当日分时：成交额/10000（万元）。
+        # 方案 A：指数 vol=None、新增 amount=variant_3×10000（元）；个股 vol 是真手数。
+        index_like = getattr(self, "index_like", False)
 
         for _ in range(num):
             price_raw, pos = get_price(body_buf, pos)
             reversed1, pos = get_price(body_buf, pos)
 
-            vol, pos = get_price(body_buf, pos)
+            variant_3, pos = get_price(body_buf, pos)  # 量载荷原始位(手数/额)
             last_price = last_price + price_raw
 
-            price = OrderedDict([("price", float(last_price) * self.coefficient), ("vol", vol)])
+            price = OrderedDict(
+                [
+                    ("price", float(last_price) * self.coefficient),
+                    ("vol", None if index_like else variant_3),
+                    ("amount", variant_3 * 10000 if index_like else None),
+                ]
+            )
             prices.append(price)
 
         return prices

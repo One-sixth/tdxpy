@@ -5,7 +5,7 @@
 """
 import unittest
 
-from tdxpy import client as client_mod
+from tdxpy import probe as probe_mod
 from tdxpy.client import TdxClient
 from tdxpy.health import (
     COOLDOWN_AFTER_FAILS,
@@ -108,8 +108,8 @@ class TestHealthEngine(unittest.TestCase):
             def disconnect(self):
                 pass
 
-        orig = dict(client_mod._PROBE_FLOWS)
-        client_mod._PROBE_FLOWS = {"std": (FakeAPI, "get_security_count", (0,))}
+        orig = dict(probe_mod._PROBE_FLOWS)
+        probe_mod._PROBE_FLOWS = {"std": (FakeAPI, "get_security_count", (0,))}
         TdxClient._health.clear()
         try:
             node = ("10.0.0.1", 7709)
@@ -121,7 +121,7 @@ class TestHealthEngine(unittest.TestCase):
             s2 = TdxClient._health[node]
             self.assertAlmostEqual(s2.score, 0.9, msg="跨调用健康分应继续累积而非重置")
         finally:
-            client_mod._PROBE_FLOWS = orig
+            probe_mod._PROBE_FLOWS = orig
             TdxClient._health.clear()
 
 

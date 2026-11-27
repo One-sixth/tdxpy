@@ -66,9 +66,10 @@ class TdxMac_API(BaseSocketClient):
         """MAC 逐笔成交（0x122F；秒级精度，含成交笔数与买卖方向）。
 
         返回行含 time / price / vol / hour / minute / second，另含按品种解码的
-        asset_class / bs_label / direction / bs_second / time_bs / trade_count_kind /
-        trades / avg_price / position_change / unknow_1 / unknow_2
-        （规则见 ``tdxpy.tick_fields``）。原始 bs_flag / trade_count 不再输出（2026-11-20）。
+        asset_class / bs_label / direction / bs_second / time_bs / variant_1_kind /
+        trades / avg_price / position_change / amount / unknow_1 / unknow_2
+        （``amount`` 成交额元：A股指数 vol_raw×100、HK27 ×1000，个股 None；规则见
+        ``tdxpy.tick_fields``）。原始 bs_flag / trade_count 不再输出（2026-11-20）。
         """
         cmd = self._cmd(MacTicksCmd)
         cmd.setParams(market, code, date, start, count)
@@ -107,7 +108,14 @@ class TdxMac_API(BaseSocketClient):
 
     @last_ack_time
     def get_mac_unusual(self, market=0, start=0, count=600):
-        """市场异动列表（0x1237；count≤600/页；price/amount 为触发时点快照）。"""
+        """市场异动列表（0x1237；count≤600/页；price/unmatched_vol 为触发时点快照）。
+
+        ``unmatched_vol``=触发时点量(手)，旧名 ``amount`` 语义错误已改（2026-11-29）。
+        真实语义看同行的 ``qty_kind``/``b1``/``b2``（2026-11-30 修复，此前 b1/b2 被丢弃）：
+        仅 type=20（竞价涨跌）时 qty_kind 按 b2 分型——{2,4}=未匹配量、{1,5}=委托总量
+        （触发时点快照/近似）；其余 type 为 None。注意竞价段（09:15–09:25）有同刻
+        0x123D oracle 验证，盘中段（09:30+）的分型是外推、无同刻 oracle。
+        """
         cmd = self._cmd(MacUnusualCmd)
         cmd.setParams(market=market, start=start, count=count)
 

@@ -126,13 +126,16 @@ class TestMinuteFields(unittest.TestCase):
         self.assertEqual(p["position"], 194268)
 
     def test_option_position(self):
-        """期权同槽位也是持仓量（2026-11-20 实测：50ETF 购 2800 = 30,608）。"""
+        """期权同槽位也是持仓量（2026-11-20 实测：50ETF 购 2800 = 30,608）。
+
+        2026-11-29 起期权逐笔编码与期货同构已并入 futures 分型，故 asset_class=futures。
+        """
         field5 = struct.unpack("<f", struct.pack("<I", 30608))[0]
         record = struct.pack("<HffIf", 838, 0.0576, 0.0591, 111, field5)
         cmd = ExMinuteCmd(_FakeClient())
         cmd.setParams(8, "10011425", 20261120)
         p = cmd.parseResponse(_minute_body(1, record))[0]
-        self.assertEqual(p["asset_class"], "option")
+        self.assertEqual(p["asset_class"], "futures", "期权已并入 futures 分型（编码同构）")
         self.assertEqual(p["position"], 30608)
 
 

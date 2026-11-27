@@ -148,9 +148,9 @@ class TestDecodeRecord(unittest.TestCase):
         self.assertEqual(r["cur_vol"], 3)
         self.assertEqual(r["amount"], 0.0)
         self.assertEqual(len(r["buy_levels"]), 5)
-        self.assertEqual(r["buy_levels"][0]["price"], 10.16)  # bd=0
-        self.assertEqual(r["sell_levels"][0]["price"], 10.18)  # sd=2 → +0.02
-        self.assertEqual(r["sell_levels"][0]["volume"], 1)
+        self.assertEqual(r["buy_levels"][0]["bid_price"], 10.16)  # bd=0
+        self.assertEqual(r["sell_levels"][0]["ask_price"], 10.18)  # sd=2 → +0.02
+        self.assertEqual(r["sell_levels"][0]["ask_vol"], 1)
 
     def test_etf_price_scale(self):
         # 沪 ETF 510300：price_raw=4135 → ×0.001 = 4.135（盘中实测同值）

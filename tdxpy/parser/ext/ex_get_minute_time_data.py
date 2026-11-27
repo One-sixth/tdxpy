@@ -29,9 +29,12 @@ class GetMinuteTimeData(BaseParser):
         pos += 12
 
         result = []
+        # HK_INDEX(27) EX 分时 variant_3 位实为成交额/1000（千元），无成交量语义 →
+        # vol=None、末尾新增 amount=variant_3×1000（元）。其他市场 vol 是真量保留。
+        ex27 = market == 27
 
         for _ in range(num):
-            raw_time, price, avg_price, volume, amount = struct.unpack("<HffII", body_buf[pos : pos + 18])
+            raw_time, price, avg_price, variant_3, amount = struct.unpack("<HffII", body_buf[pos : pos + 18])
             pos += 18
 
             # raw_time = 自 0 点起的连续分钟数，跨日不回绕（美股夜盘 21:30~次日 03:59
@@ -49,8 +52,9 @@ class GetMinuteTimeData(BaseParser):
                         ("day_offset", day_offset),
                         ("price", price),
                         ("avg_price", avg_price),
-                        ("volume", volume),
+                        ("vol", None if ex27 else variant_3),
                         ("open_interest", amount),
+                        ("amount", float(variant_3) * 1000.0 if ex27 else None),
                     ]
                 )
             )

@@ -34,41 +34,41 @@ class GetFinanceInfo(BaseParser):
         pos += 7
 
         (
-            liutongguben,
+            float_shares,
             province,
             industry,
             updated_date,
             ipo_date,
-            zongguben,
-            guojiagu,
-            faqirenfarengu,
-            farengu,
-            bgu,
-            hgu,
-            zhigonggu,
-            zongzichan,
-            liudongzichan,
-            gudingzichan,
-            wuxingzichan,
-            gudongrenshu,
-            liudongfuzhai,
-            changqifuzhai,
-            zibengongjijin,
-            jingzichan,
-            zhuyingshouru,
-            zhuyinglirun,
-            yingshouzhangkuan,
-            yingyelirun,
-            touzishouyu,
-            jingyingxianjinliu,
-            zongxianjinliu,
-            cunhuo,
-            lirunzonghe,
-            shuihoulirun,
-            jinglirun,
-            weifenlirun,
-            baoliu1,
-            baoliu2,
+            total_shares,
+            state_shares,
+            legal_person_shares,
+            legal_shares,
+            b_shares,
+            h_shares,
+            employee_shares,
+            total_assets,
+            current_assets,
+            fixed_assets,
+            intangible_assets,
+            shareholders,
+            current_liabilities,
+            long_term_liabilities,
+            capital_reserve,
+            net_assets,
+            main_revenue,
+            main_profit,
+            accounts_receivable,
+            operating_profit,
+            investment_income,
+            operating_cashflow,
+            total_cashflow,
+            inventory,
+            total_profit,
+            after_tax_profit,
+            net_profit,
+            undistributed_profit,
+            net_assets_per_share,
+            reserved_2,
         ) = struct.unpack("<fHHIIffffffffffffffffffffffffffffff", body_buf[pos:])
 
         def _get_v(v):
@@ -81,45 +81,46 @@ class GetFinanceInfo(BaseParser):
         # 股本字段单位 = 万股（×10000 → 股），维持不动。
         # ⚠️ 银行股（000001 实测）负债字段返回 0、meigujingzichan 错位（24≠52）——
         #    服务器对金融类股票的 finance 布局不同，银行股本字段的量级结论仍成立。
+        # 2026-11-29 拼音字段全改英文（注释=中文语义，便于识别）
         result = OrderedDict(
             [
                 ("market", market),
                 ("code", code.decode("utf-8")),
-                ("liutongguben", _get_v(liutongguben) * 10000),
+                ("float_shares", _get_v(float_shares) * 10000),  # 流通股本（原 liutongguben）
                 ("province", province),
                 ("industry", industry),
                 ("updated_date", updated_date),
                 ("ipo_date", ipo_date),
-                ("zongguben", _get_v(zongguben) * 10000),
-                ("guojiagu", _get_v(guojiagu) * 10000),
-                ("faqirenfarengu", _get_v(faqirenfarengu) * 10000),
-                ("farengu", _get_v(farengu) * 10000),
-                ("bgu", _get_v(bgu) * 10000),
-                ("hgu", _get_v(hgu) * 10000),
-                ("zhigonggu", _get_v(zhigonggu) * 10000),
-                ("zongzichan", _get_v(zongzichan) * 1000),
-                ("liudongzichan", _get_v(liudongzichan) * 1000),
-                ("gudingzichan", _get_v(gudingzichan) * 1000),
-                ("wuxingzichan", _get_v(wuxingzichan) * 1000),
-                ("gudongrenshu", _get_v(gudongrenshu)),
-                ("liudongfuzhai", _get_v(liudongfuzhai) * 1000),
-                ("changqifuzhai", _get_v(changqifuzhai) * 1000),
-                ("zibengongjijin", _get_v(zibengongjijin) * 1000),
-                ("jingzichan", _get_v(jingzichan) * 1000),
-                ("zhuyingshouru", _get_v(zhuyingshouru) * 1000),
-                ("zhuyinglirun", _get_v(zhuyinglirun) * 1000),
-                ("yingshouzhangkuan", _get_v(yingshouzhangkuan) * 1000),
-                ("yingyelirun", _get_v(yingyelirun) * 1000),
-                ("touzishouyu", _get_v(touzishouyu) * 1000),
-                ("jingyingxianjinliu", _get_v(jingyingxianjinliu) * 1000),
-                ("zongxianjinliu", _get_v(zongxianjinliu) * 1000),
-                ("cunhuo", _get_v(cunhuo) * 1000),
-                ("lirunzonghe", _get_v(lirunzonghe) * 1000),
-                ("shuihoulirun", _get_v(shuihoulirun) * 1000),
-                ("jinglirun", _get_v(jinglirun) * 1000),
-                ("weifenpeilirun", _get_v(weifenlirun) * 1000),
-                ("meigujingzichan", _get_v(baoliu1)),
-                ("baoliu2", _get_v(baoliu2)),
+                ("total_shares", _get_v(total_shares) * 10000),  # 总股本（原 zongguben）
+                ("state_shares", _get_v(state_shares) * 10000),  # 国家股（原 guojiagu）
+                ("legal_person_shares", _get_v(legal_person_shares) * 10000),  # 法人股（原 faqirenfarengu）
+                ("legal_shares", _get_v(legal_shares) * 10000),  # 法人股（原 farengu）
+                ("b_shares", _get_v(b_shares) * 10000),  # B 股（原 bgu）
+                ("h_shares", _get_v(h_shares) * 10000),  # H 股（原 hgu）
+                ("employee_shares", _get_v(employee_shares) * 10000),  # 职工股（原 zhigonggu）
+                ("total_assets", _get_v(total_assets) * 1000),  # 总资产（原 zongzichan）
+                ("current_assets", _get_v(current_assets) * 1000),  # 流动资产（原 liudongzichan）
+                ("fixed_assets", _get_v(fixed_assets) * 1000),  # 固定资产（原 gudingzichan）
+                ("intangible_assets", _get_v(intangible_assets) * 1000),  # 无形资产（原 wuxingzichan）
+                ("shareholders", _get_v(shareholders)),  # 股东人数（原 gudongrenshu）
+                ("current_liabilities", _get_v(current_liabilities) * 1000),  # 流动负债（原 liudongfuzhai）
+                ("long_term_liabilities", _get_v(long_term_liabilities) * 1000),  # 长期负债（原 changqifuzhai）
+                ("capital_reserve", _get_v(capital_reserve) * 1000),  # 资本公积金（原 zibengongjijin）
+                ("net_assets", _get_v(net_assets) * 1000),  # 净资产（原 jingzichan）
+                ("main_revenue", _get_v(main_revenue) * 1000),  # 主营收入（原 zhuyingshouru）
+                ("main_profit", _get_v(main_profit) * 1000),  # 主营利润（原 zhuyinglirun）
+                ("accounts_receivable", _get_v(accounts_receivable) * 1000),  # 应收账款（原 yingshouzhangkuan）
+                ("operating_profit", _get_v(operating_profit) * 1000),  # 营业利润（原 yingyelirun）
+                ("investment_income", _get_v(investment_income) * 1000),  # 投资收益（原 touzishouyu）
+                ("operating_cashflow", _get_v(operating_cashflow) * 1000),  # 经营现金流（原 jingyingxianjinliu）
+                ("total_cashflow", _get_v(total_cashflow) * 1000),  # 总现金流（原 zongxianjinliu）
+                ("inventory", _get_v(inventory) * 1000),  # 存货（原 cunhuo）
+                ("total_profit", _get_v(total_profit) * 1000),  # 利润总额（原 lirunzonghe）
+                ("after_tax_profit", _get_v(after_tax_profit) * 1000),  # 税后利润（原 shuihoulirun）
+                ("net_profit", _get_v(net_profit) * 1000),  # 净利润（原 jinglirun）
+                ("undistributed_profit", _get_v(undistributed_profit) * 1000),  # 未分配利润（原 weifenlirun）
+                ("net_assets_per_share", _get_v(net_assets_per_share)),  # 每股净资产（原 meigujingzichan/baoliu1）
+                ("reserved_2", _get_v(reserved_2)),  # 保留字段2（原 baoliu2）
                 # 空壳判定（2026-11-05 MEDIUM③，a-share-tdxdata e064228 判据在线实锤）：
                 # 退市/无效票服务器返回全零行——code 全 \x00 且 ipo_date=0
                 # （sz.000003 退市 / sz.999999 假票双样本；正常票 000001=19910403 对照）

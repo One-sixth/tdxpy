@@ -2,7 +2,6 @@
 import secrets
 import warnings
 
-import pandas as pd
 
 from tdxpy.base_socket_client import BaseSocketClient
 from tdxpy.base_socket_client import last_ack_time
@@ -50,7 +49,7 @@ class TdxHq_API(BaseSocketClient):  # noqa
             self._cmd(NewHandshakeCmd).call_api()
 
     @last_ack_time
-    def get_security_bars(self, category, market, code, start, count, *, adjust=0):
+    def get_security_bars(self, category, market, code, start, count, *, adjust=0, parameter=1):
         """
         # Notice：，如果一个股票当天停牌，那天的K线还是能取到，成交量为0
         :param category:
@@ -60,15 +59,16 @@ class TdxHq_API(BaseSocketClient):  # noqa
         :param count:
         :param adjust: 服务端复权模式（2026+ 新协议 42 字节 payload 支持）：0=不复权 1=前复权 2=后复权。
                        仅 HANDSHAKE_MODE="new" 时生效，legacy 模式下忽略（老 26 字节 payload 无此字段）。
+        :param parameter: 参数化周期 N（category=8 时 = N 分钟），默认 1 保持既有行为。
         :return:
         """
         cmd = self._cmd(GetSecurityBarsCmd)
-        cmd.setParams(category, market, code, start, count, adjust=adjust)
+        cmd.setParams(category, market, code, start, count, adjust=adjust, parameter=parameter)
 
         return cmd.call_api()
 
     @last_ack_time
-    def get_index_bars(self, category, market, code, start, count, *, adjust=0):
+    def get_index_bars(self, category, market, code, start, count, *, adjust=0, parameter=1):
         """
         指数时间线
         :param category:
@@ -77,10 +77,11 @@ class TdxHq_API(BaseSocketClient):  # noqa
         :param start:
         :param count:
         :param adjust: 服务端复权模式，语义同 get_security_bars
+        :param parameter: 参数化周期 N（category=8 时 = N 分钟），默认 1 保持既有行为。
         :return:
         """
         cmd = self._cmd(GetIndexBarsCmd)
-        cmd.setParams(category, market, code, start, count, adjust=adjust)
+        cmd.setParams(category, market, code, start, count, adjust=adjust, parameter=parameter)
 
         return cmd.call_api()
 
@@ -464,52 +465,3 @@ class TdxHq_API(BaseSocketClient):  # noqa
 
     def do_heartbeat(self):
         self.get_security_count(secrets.randbelow(1))
-
-    def get_k_data(self, code, start_date, end_date):
-        """
-        【已废弃】旧式便捷 K 线拉取（upstream pytdx 遗留）。
-
-        内部自带一套市场归属判定（"5"/"6"/"9" 前缀），与门面点分式规则不一致、
-        对指数/北交所/扩展市场不支持；且一次最多拼 10 段 × 800 根（约 21 个月）。
-        请改用统一门面：``TdxClient.auto().bars("sh.601919", period="day", all_pages=True)``
-        （点分式 symbol 自包含市场，指数自动路由，std/ex 通吃）。
-
-        :param code: 6 位代码（裸代码，市场按前缀猜）
-        :param start_date: 起始日期
-        :param end_date: 结束日期
-        :return:
-        """
-
-        # 具体详情参见 https://github.com/rainx/pytdx/issues/5
-        # 具体详情参见 https://github.com/rainx/pytdx/issues/21
-        def __select_market_code(symbol):
-            symbol = str(symbol)
-
-            if symbol[0] in ["5", "6", "9"] or symbol[:3] in ["009", "126", "110", "201", "202", "203", "204"]:
-                return 1
-
-            return 0
-
-        # 新版一劳永逸偷懒写法zzz
-        # market_code = 1 if str(code)[0] == '6' else 0
-
-        # https://github.com/rainx/pytdx/issues/33
-        # 0 - 深圳， 1 - 上海
-
-        result = pd.concat(
-            [
-                self.to_df(self.get_security_bars(9, __select_market_code(code), code, (9 - i) * 800, 800))
-                for i in range(10)
-            ],
-            axis=0,
-        )
-        result = (
-            result.assign(date=result["datetime"].apply(lambda x: str(x)[0:10]))
-            .assign(code=str(code))
-            .set_index("date", drop=False, inplace=False)
-            .drop(["year", "month", "day", "hour", "minute", "datetime"], axis=1)[start_date:end_date]
-        )
-
-        result = result.assign(date=result["date"].apply(lambda x: str(x)[0:10]))
-
-        return result

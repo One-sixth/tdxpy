@@ -39,14 +39,14 @@ class TestFuturesQuoteList(unittest.TestCase):
             self.assertTrue(str(r["code"]).strip(), "代码为空")
             self.assertEqual(r["market"], market)
             # 字段健全性：涨跌停必须为正且 高 >= 低；成交/持仓非负
-            self.assertGreater(r["ZuiGao"], 0)
-            self.assertGreaterEqual(r["ZuiGao"], r["ZuiDi"])
-            self.assertGreaterEqual(r["ZongLiang"], 0)
-            self.assertGreaterEqual(r["ChiCangLiang"], 0)
+            self.assertGreater(r["high"], 0)
+            self.assertGreaterEqual(r["high"], r["low"])
+            self.assertGreaterEqual(r["vol"], 0)
+            self.assertGreaterEqual(r["open_interest"], 0)
             # 买价只做上界检查：实测无盘口合约买价为 0（47 市场 IC500），
             # 且有挂单价低于跌停价的真实样本（30 市场 AD2703），故不断言「在涨跌停区间内」。
-            self.assertGreaterEqual(r["MaiRuJia"], 0)
-            self.assertLessEqual(r["MaiRuJia"], r["ZuiGao"] + 1e-6)
+            self.assertGreaterEqual(r["bid1"], 0)
+            self.assertLessEqual(r["bid1"], r["high"] + 1e-6)
         for code, prefix in zip(codes, expected_prefixes):
             self.assertTrue(code.startswith(prefix), f"{code} 期望前缀 {prefix}")
 
@@ -79,8 +79,8 @@ class TestHongkongQuoteList(unittest.TestCase):
         for r in rows:
             self.assertEqual(r["market"], 31)
             self.assertTrue(str(r["code"]).strip())
-            self.assertGreater(r["ZuiGao"], 0)
-            self.assertGreaterEqual(r["ZuiGao"], r["ZuiDi"])
+            self.assertGreater(r["high"], 0)
+            self.assertGreaterEqual(r["high"], r["low"])
 
 
 class TestUnsupportedCategory(unittest.TestCase):
@@ -113,7 +113,7 @@ class TestMalformedBody(unittest.TestCase):
         rows = parser.parseResponse(one)
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0]["code"].strip())
-        self.assertGreater(rows[0]["ZuiGao"], 0)
+        self.assertGreater(rows[0]["high"], 0)
 
     def test_truncated_last_block(self):
         """末块被截断（少 150B）→ ValueError，不得静默返回 5 条。"""

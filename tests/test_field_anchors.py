@@ -140,9 +140,9 @@ class TestIdentityAnchors(_OnlineBase):
                 self.assertGreater(len(df), 0, "锚点 %s 无数据" % spec["id"])
                 checked = 0
                 for _, row in df.iterrows():
-                    if not row["trade"] or not row["close"]:
+                    if not row["vol"] or not row["close"]:
                         continue
-                    ratio = row["amount"] / (row["close"] * row["trade"])
+                    ratio = row["amount"] / (row["close"] * row["vol"])
                     self.assertAlmostEqual(
                         ratio, 1.0, delta=spec["tol"],
                         msg="锚点 %s：%s 的 amount/(close×trade)=%.4f，第 5 字段可能不再是成交额"

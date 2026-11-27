@@ -45,12 +45,12 @@ class TestExKlineAmountMarkets(unittest.TestCase):
         r = by_dt["2026-11-03 15:00"]
         self.assertAlmostEqual(r["amount"], 1906065792.0, places=2)
         self.assertEqual(r["position"], 0.0)  # 权益类无持仓概念
-        self.assertEqual(r["trade"], 2478716)
+        self.assertEqual(r["vol"], 2478716)
 
     def test_equity_identity_hk(self):
         """港股主板恒等式：amount/(close×trade×100) ≈ 1（vol 单位=手，VWAP 与 close 有正常偏差）。"""
         for r in self._parse(31):
-            self.assertAlmostEqual(r["amount"] / (r["close"] * r["trade"] * 100), 1.0, places=1)
+            self.assertAlmostEqual(r["amount"] / (r["close"] * r["vol"] * 100), 1.0, places=1)
 
     def test_futures_branch_position(self):
         """期货类市场（30 上期所）：同字节按持仓量解析，amount 保持 0.0 占位。"""
@@ -77,7 +77,7 @@ class TestEquityMarketsExpanded(unittest.TestCase):
         for market in (73, 78, 75, 43, 22):
             self.assertIn(market, _AMOUNT_MARKETS)
         self.assertNotIn(30, _AMOUNT_MARKETS)   # 期货持仓量分支
-        self.assertNotIn(27, _AMOUNT_MARKETS)   # 恒指第 5 字段非成交额（量纲未定性）
+        self.assertNotIn(27, _AMOUNT_MARKETS)   # 恒指 27 走专用分支（field5 f32×1e6=元），不并入 _AMOUNT_MARKETS（2026-11-27 定案）
 
     def test_new_market_parse_amount(self):
         for market in (73, 78, 75, 43, 22):
@@ -140,7 +140,7 @@ class TestExBarsRangeAmountMarkets(unittest.TestCase):
         r = self._parse(31)[0]
         self.assertAlmostEqual(r["amount"], 1906065792.0, places=2)
         self.assertEqual(r["position"], 0.0)
-        self.assertAlmostEqual(r["amount"] / (r["close"] * r["trade"] * 100), 1.0, places=1)
+        self.assertAlmostEqual(r["amount"] / (r["close"] * r["vol"] * 100), 1.0, places=1)
         self.assertEqual(r["datetime"], "2026-11-03 09:30")
 
     def test_futures_branch(self):

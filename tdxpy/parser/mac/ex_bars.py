@@ -74,10 +74,12 @@ class ExTicksCmd(MacTicksCmd):
         不能按秒位解读——同一字段两市场编码不同（A 股是小值空间，没有秒位）。
 
     解码列（2026-11-20 引入，同日晚间原始列不再输出）：asset_class / bs_label /
-    direction / bs_second / time_bs / trade_count_kind / trades / avg_price /
+    direction / bs_second / time_bs / variant_1_kind / trades / avg_price /
     position_change / unknow_1 / unknow_2。
-    期货得到方向、真实秒与持仓变化；美股/港股/指数只有小值方向码（港股恒指 {2}=聚合笔），
-    trade_count 恒 0 空转不输出数值列；期权编码未定性，原始值落 unknow_1 / unknow_2。
+    期货得到方向、真实秒与持仓变化（外盘 16/17/18/23 逐笔 trade_count 是日级 ΔOI
+    错配伪值，0 和非 0 一律不写 position_change，真 ΔOI 走 bars().position；2026-11-30）；
+    美股/港股/指数只有小值方向码（港股恒指 {2}=聚合笔），trade_count 恒 0 空转不输出数值列；
+    实测期权 4/6/7/8/9/67 已并入 futures 解码，仅无样本期权 5/24/26 原始值落 unknow_1 / unknow_2。
     """
 
     #: EX 通道：市场分型走 ExMarket，trade_count 仅期货有语义

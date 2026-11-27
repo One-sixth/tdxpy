@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 from tdxpy import client as client_mod
+from tdxpy import probe as probe_mod
 from tdxpy.client import TdxClient, _business_ping
 
 
@@ -42,22 +43,23 @@ class TestBusinessPing(unittest.TestCase):
     """_business_ping 三段判定。"""
 
     def setUp(self):
-        self.orig = dict(client_mod._PROBE_FLOWS)
+        # _PROBE_FLOWS 已剥离到 tdxpy.probe，patch 须打到真实宿主模块
+        self.orig = dict(probe_mod._PROBE_FLOWS)
 
     def tearDown(self):
-        client_mod._PROBE_FLOWS = self.orig
+        probe_mod._PROBE_FLOWS = self.orig
 
     def test_ping_business_command_gate(self):
         """业务命令返回空/垃圾 → 判定不可达（防假活服务器）。"""
-        client_mod._PROBE_FLOWS = {"std": _fake_flow(probe_value=0)}
+        probe_mod._PROBE_FLOWS = {"std": _fake_flow(probe_value=0)}
         self.assertIsNone(_business_ping("h", 7709, 1.0))
         self.assertEqual(_business_ping("h", 7709, 1.0, detail=True)[1], "probe")
 
-        client_mod._PROBE_FLOWS = {"std": _fake_flow(probe_value=None)}
+        probe_mod._PROBE_FLOWS = {"std": _fake_flow(probe_value=None)}
         self.assertIsNone(_business_ping("h", 7709, 1.0))
 
         # 正常计数 → 可达且返回正耗时
-        client_mod._PROBE_FLOWS = {"std": _fake_flow(probe_value=2673)}
+        probe_mod._PROBE_FLOWS = {"std": _fake_flow(probe_value=2673)}
         latency = _business_ping("h", 7709, 1.0)
         self.assertIsNotNone(latency)
         self.assertGreaterEqual(latency, 0.0)
@@ -67,15 +69,15 @@ class TestBusinessPing(unittest.TestCase):
         import socket as _socket
 
         # TCP 建连超时（connect 内抛 timeout）→ connect 阶段
-        client_mod._PROBE_FLOWS = {"std": _fake_flow(connect_exc=_socket.timeout())}
+        probe_mod._PROBE_FLOWS = {"std": _fake_flow(connect_exc=_socket.timeout())}
         self.assertEqual(_business_ping("h", 7709, 1.0, detail=True), (None, "connect"))
 
         # 服务器拒绝/握手返回失败（connect 返回 False）→ connect 阶段
-        client_mod._PROBE_FLOWS = {"std": _fake_flow(connect_result=False)}
+        probe_mod._PROBE_FLOWS = {"std": _fake_flow(connect_result=False)}
         self.assertEqual(_business_ping("h", 7709, 1.0, detail=True), (None, "connect"))
 
         # 业务命令超时 → probe 阶段（假活：连得上、问不出）
-        client_mod._PROBE_FLOWS = {"std": _fake_flow(probe_exc=_socket.timeout())}
+        probe_mod._PROBE_FLOWS = {"std": _fake_flow(probe_exc=_socket.timeout())}
         self.assertEqual(_business_ping("h", 7709, 1.0, detail=True), (None, "probe"))
 
     def test_auto_excludes_bad_node(self):

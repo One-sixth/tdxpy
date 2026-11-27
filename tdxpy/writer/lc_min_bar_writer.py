@@ -11,7 +11,7 @@ class TdxLCMinBarWriter(BaseWriter):
 
     每条 32 字节，与 TdxLCMinBarReader 对应（market 双模式）：
       date(u16: (y-2004)*2048+m*100+d) | time(u16: h*60+m) | open,high,low,close(f32)
-      | 20~23 字节 | volume(u32) | reserved(u32=0)
+      | 20~23 字节 | vol(u32) | reserved(u32=0)
 
       market="stock"（默认）: 20~23 = amount 成交额 (f32, 单位元)
       market="futures":       20~23 = vol_in_stock 持仓量 (u32, 单位手)
@@ -30,7 +30,7 @@ class TdxLCMinBarWriter(BaseWriter):
             raise ValueError(f"market 仅支持 'stock'/'futures'，收到 {market!r}")
         self.market = market
 
-    def _encode_row(self, dt, o, h, l, c, extra, volume):
+    def _encode_row(self, dt, o, h, l, c, extra, vol):
         """
         DataFrame 行 → 结构体元组
         :param extra: stock=amount(元, float)；futures=vol_in_stock(手, int)
@@ -38,9 +38,9 @@ class TdxLCMinBarWriter(BaseWriter):
         date_u16 = (dt.year - 2004) * 2048 + dt.month * 100 + dt.day
         time_u16 = dt.hour * 60 + dt.minute
         if self.market == "stock":
-            return (date_u16, time_u16, float(o), float(h), float(l), float(c), float(extra), int(volume), 0)
+            return (date_u16, time_u16, float(o), float(h), float(l), float(c), float(extra), int(vol), 0)
 
-        return (date_u16, time_u16, float(o), float(h), float(l), float(c), int(extra), int(volume), 0)
+        return (date_u16, time_u16, float(o), float(h), float(l), float(c), int(extra), int(vol), 0)
 
     def _last_datetime_key(self, filename):
         """读已有文件最后一条的 (date_u16, time_u16)"""
@@ -54,8 +54,8 @@ class TdxLCMinBarWriter(BaseWriter):
     def write_df(self, df, filename, append=False):
         """
         写入 DataFrame
-        :param df: index 为 DatetimeIndex，列 open/high/low/close/amount/volume（stock）
-                   或 open/high/low/close/vol_in_stock/volume（futures）
+        :param df: index 为 DatetimeIndex，列 open/high/low/close/amount/vol（stock）
+                   或 open/high/low/close/vol_in_stock/vol（futures）
         :param filename: 目标 .lc1/.lc5 文件路径
         :param append: True=追加（要求 df 首条时间晚于文件最后时间）；False=覆盖写
         :return: 写入条数
@@ -70,7 +70,7 @@ class TdxLCMinBarWriter(BaseWriter):
         fmt = self.FMT_STOCK if self.market == "stock" else self.FMT_FUTURES
         extra_col = "amount" if self.market == "stock" else "vol_in_stock"
         rows = [
-            self._encode_row(idx, row.open, row.high, row.low, row.close, row[extra_col], row.volume)
+            self._encode_row(idx, row.open, row.high, row.low, row.close, row[extra_col], row.vol)
             for idx, row in df.iterrows()
         ]
         payload = self.pack_records(fmt, rows)

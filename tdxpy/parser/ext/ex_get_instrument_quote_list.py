@@ -5,8 +5,22 @@ from collections import OrderedDict
 from tdxpy.logger import logger
 from tdxpy.parser.base import BaseParser
 
+#: 外盘期货 KaiCang/today_open 伪值市场（16 COMEX/17 NYMEX/18 CBOT/23 香港金融期货）。
+#: 模块级常量供 @staticmethod extract_futures 引用（无 self）；与单只报价
+#: GetInstrumentQuote.TODAY_OPEN_UNRELIABLE 同集合、与 EX 逐笔 POS_UNRELIABLE_MARKETS 同集合。
+_TODAY_OPEN_UNRELIABLE = frozenset({16, 17, 18, 23})
+
 
 class GetInstrumentQuoteList(BaseParser):
+    """EX 行情列表（0x0B24）。
+
+    ⚠️ 外盘期货 16/17/18/23 的 ``KaiCang``（今开仓量，与单只报价 today_open 同源）
+    是 u32 回绕伪值（2026-11-30 路4取证 + 主会话抽验，如 GC26Z=4294958785、
+    |−8511|>vol=425 物理不可能）→ 一律清 None；``ChiCangLiang``（持仓量）保留。
+    """
+    #: 外盘期货 KaiCang 伪值市场（模块级常量，@staticmethod 也引用同一来源）
+    TODAY_OPEN_UNRELIABLE = _TODAY_OPEN_UNRELIABLE
+
     def setParams(self, market, category, start, count):
         """
 
@@ -83,41 +97,25 @@ class GetInstrumentQuoteList(BaseParser):
         """
         data_pack_format = "<IfffffIfIIfIIIIfffffIIIIIfffffIIIII"
         (
-            HuoYueDu,
-            ZuoShou,
-            JinKai,
-            ZuiGao,
-            ZuiDi,
-            XianJia,
+            activity,        # 活跃度
+            pre_close,       # 昨收
+            open_price,      # 今开
+            high,            # 最高
+            low,             # 最低
+            price,           # 现价
             _,  # 0
-            MaiRuJia,  # ?
-            ZongLiang,
-            XianLiang,  # ?
-            ZongJinE,
+            price2,          # 现价快照（用户 11-30 确认 = price）
+            vol,             # 总成交量
+            cur_vol,         # 现量
+            amount,          # 总成交额
             _,  # ?
             _,  # ?
-            Nei,  # 0
-            Wai,  # 0 Nei/Wai = 内外比？
-            MaiRuJia1,
-            MaiRuJia2,
-            MaiRuJia3,
-            MaiRuJia4,
-            MaiRuJia5,
-            MaiRuLiang1,
-            MaiRuLiang2,
-            MaiRuLiang3,
-            MaiRuLiang4,
-            MaiRuLiang5,
-            MaiChuJia1,
-            MaiChuJia2,
-            MaiChuJia3,
-            MaiChuJia4,
-            MaiChuJia5,
-            MaiChuLiang1,
-            MaiChuLiang2,
-            MaiChuLiang3,
-            MaiChuLiang4,
-            MaiChuLiang5,
+            unknow_nei,      # 语义未定（恒0，已排除内外盘）：2026-11-30 用户拍板标 unknow
+            unknow_wai,      # 语义未定：2026-11-30 用户拍板标 unknow（原 Wai，排除内外盘/时间/整数拼接/f32-gain 后仍无法定性）
+            bid1, bid2, bid3, bid4, bid5,                    # 买入价一~五
+            bid_vol1, bid_vol2, bid_vol3, bid_vol4, bid_vol5,  # 买入量一~五
+            ask1, ask2, ask3, ask4, ask5,                    # 卖出价一~五
+            ask_vol1, ask_vol2, ask_vol3, ask_vol4, ask_vol5,  # 卖出量一~五
         ) = struct.unpack(data_pack_format, body_buf[pos : pos + 140])
 
         pos += 290
@@ -126,38 +124,38 @@ class GetInstrumentQuoteList(BaseParser):
             [
                 ("market", market),
                 ("code", code),
-                ("HuoYueDu", HuoYueDu),
-                ("ZuoShou", ZuoShou),
-                ("JinKai", JinKai),
-                ("ZuiGao", ZuiGao),
-                ("ZuiDi", ZuiDi),
-                ("XianJia", XianJia),
-                ("MaiRuJia", MaiRuJia),
-                ("ZongLiang", ZongLiang),
-                ("XianLiang", XianLiang),
-                ("ZongJinE", ZongJinE),
-                ("Nei", Nei),
-                ("Wai", Wai),  # 0 Nei/Wai = 内外比？
-                ("MaiRuJia1", MaiRuJia1),
-                ("MaiRuJia2", MaiRuJia2),
-                ("MaiRuJia3", MaiRuJia3),
-                ("MaiRuJia4", MaiRuJia4),
-                ("MaiRuJia5", MaiRuJia5),
-                ("MaiRuLiang1", MaiRuLiang1),
-                ("MaiRuLiang2", MaiRuLiang2),
-                ("MaiRuLiang3", MaiRuLiang3),
-                ("MaiRuLiang4", MaiRuLiang4),
-                ("MaiRuLiang5", MaiRuLiang5),
-                ("MaiChuJia1", MaiChuJia1),
-                ("MaiChuJia2", MaiChuJia2),
-                ("MaiChuJia3", MaiChuJia3),
-                ("MaiChuJia4", MaiChuJia4),
-                ("MaiChuJia5", MaiChuJia5),
-                ("MaiChuLiang1", MaiChuLiang1),
-                ("MaiChuLiang2", MaiChuLiang2),
-                ("MaiChuLiang3", MaiChuLiang3),
-                ("MaiChuLiang4", MaiChuLiang4),
-                ("MaiChuLiang5", MaiChuLiang5),
+                ("activity", activity),        # 活跃度
+                ("pre_close", pre_close),      # 昨收
+                ("open", open_price),          # 今开
+                ("high", high),                # 最高
+                ("low", low),                  # 最低
+                ("price", price),              # 现价
+                ("price2", price2),            # 现价快照（=price，用户确认）
+                ("vol", vol),                  # 总成交量
+                ("cur_vol", cur_vol),          # 现量
+                ("amount", amount),            # 总成交额
+                ("unknow_nei", unknow_nei),    # 语义未定（恒0，排除内外盘），2026-11-30 用户拍板 unknow
+                ("unknow_wai", unknow_wai),    # 语义未定，2026-11-30 用户拍板标 unknow（原 Wai）
+                ("bid1", bid1),                # 买入价一
+                ("bid2", bid2),                # 买入价二
+                ("bid3", bid3),                # 买入价三
+                ("bid4", bid4),                # 买入价四
+                ("bid5", bid5),                # 买入价五
+                ("bid_vol1", bid_vol1),        # 买入量一
+                ("bid_vol2", bid_vol2),        # 买入量二
+                ("bid_vol3", bid_vol3),        # 买入量三
+                ("bid_vol4", bid_vol4),        # 买入量四
+                ("bid_vol5", bid_vol5),        # 买入量五
+                ("ask1", ask1),                # 卖出价一
+                ("ask2", ask2),                # 卖出价二
+                ("ask3", ask3),                # 卖出价三
+                ("ask4", ask4),                # 卖出价四
+                ("ask5", ask5),                # 卖出价五
+                ("ask_vol1", ask_vol1),        # 卖出量一
+                ("ask_vol2", ask_vol2),        # 卖出量二
+                ("ask_vol3", ask_vol3),        # 卖出量三
+                ("ask_vol4", ask_vol4),        # 卖出量四
+                ("ask_vol5", ask_vol5),        # 卖出量五
             ]
         )
 
@@ -180,37 +178,38 @@ class GetInstrumentQuoteList(BaseParser):
         data_pack_format = "<IfffffIIIIfIIfIfIIIIIIIIIfIIIIIIIII"
 
         (
-            BiShu,
-            ZuoJie,
-            JinKai,
-            ZuiGao,
-            ZuiDi,
-            MaiChu,
-            KaiCang,
+            variant_1,        # 协议原始多义槽位：期货=当日累计成交笔数（用户 11-30 确认，
+            #                 全天值 11-27 AP2701=17565）；中立名不预设语义（2026-12-03）
+            pre_settlement,   # 昨结
+            open_price,       # 今开
+            high,             # 最高
+            low,              # 最低
+            price,            # 最新成交价（用户 11-30 确认：AP2701=6139/IC500=6572.73）
+            today_open,       # 今开仓量
             _,
-            ZongLiang,
-            XianLiang,
-            ZongJinE,
-            NeiPan,
-            WaiPan,
+            vol,              # 总成交量
+            cur_vol,          # 现量
+            amount,           # 总成交额
+            inner_vol,        # 内盘
+            outer_vol,        # 外盘
             _,
-            ChiCangLiang,
-            MaiRuJia,
-            _,
-            _,
-            _,
-            _,
-            MaiRuLiang,
+            open_interest,    # 持仓量
+            bid1,             # 买入价（单档）
             _,
             _,
             _,
             _,
-            MaiChuJia,
+            bid_vol1,         # 买入量（单档）
             _,
             _,
             _,
             _,
-            MaiChuLiang,
+            ask1,             # 卖出价（单档）
+            _,
+            _,
+            _,
+            _,
+            ask_vol1,         # 卖出量（单档）
             _,
             _,
             _,
@@ -223,23 +222,25 @@ class GetInstrumentQuoteList(BaseParser):
             [
                 ("market", market),
                 ("code", code),
-                ("BiShu", BiShu),
-                ("ZuoJie", ZuoJie),
-                ("JinKai", JinKai),
-                ("ZuiGao", ZuiGao),
-                ("ZuiDi", ZuiDi),
-                ("MaiChu", MaiChu),
-                ("KaiCang", KaiCang),
-                ("ZongLiang", ZongLiang),
-                ("XianLiang", XianLiang),
-                ("ZongJinE", ZongJinE),
-                ("NeiPan", NeiPan),
-                ("WaiPan", WaiPan),
-                ("ChiCangLiang", ChiCangLiang),
-                ("MaiRuJia", MaiRuJia),
-                ("MaiRuLiang", MaiRuLiang),
-                ("MaiChuJia", MaiChuJia),
-                ("MaiChuLiang", MaiChuLiang),
+                ("trades", variant_1),                     # 当日累计成交笔数（原 trade_count）
+                ("pre_settlement", pre_settlement),        # 昨结
+                ("open", open_price),                      # 今开
+                ("high", high),                            # 最高
+                ("low", low),                              # 最低
+                ("price", price),                          # 最新成交价
+                # 外盘期货 16/17/18/23 的 today_open（原 KaiCang）是 u32 回绕伪值 → 清 None；
+                # open_interest（持仓量）仍保留。
+                ("today_open", None if market in _TODAY_OPEN_UNRELIABLE else today_open),  # 今开仓量
+                ("vol", vol),                              # 总成交量
+                ("cur_vol", cur_vol),                      # 现量
+                ("amount", amount),                        # 总成交额
+                ("inner_vol", inner_vol),                  # 内盘
+                ("outer_vol", outer_vol),                  # 外盘
+                ("open_interest", open_interest),          # 持仓量
+                ("bid1", bid1),                            # 买入价（单档）
+                ("bid_vol1", bid_vol1),                    # 买入量（单档）
+                ("ask1", ask1),                            # 卖出价（单档）
+                ("ask_vol1", ask_vol1),                    # 卖出量（单档）
             ]
         )
 

@@ -2,7 +2,7 @@
 import struct
 
 from tdxpy.frame_residue import residue_hex
-from tdxpy.helper import get_price, get_security_coefficient, get_time
+from tdxpy.helper import get_price, get_tick_coefficient, get_time
 from tdxpy.parser.base import BaseParser
 from tdxpy.logger import logger
 from tdxpy.tick_fields import build_std_tick_row, classify_std_asset
@@ -26,7 +26,10 @@ class GetHistoryTransactionData(BaseParser):
         # 2026-10-19 修复：coefficient 判定必须在 encode 之前用原始 str code。
         # 同 get_minute_time_data 的历史 bug 修法——原写法硬编码 /100（A 股 0.01），
         # ETF(0.001)/转债(0.0001) 分笔价格被放大 10/100 倍。
-        self.coefficient = get_security_coefficient(market=market, code=code)
+        # 2026-11-30 债券 10× 修复：改用分笔专用系数（0.0001 档 ×10）。
+        # 分笔帧债券类按 ×1000 存、quote/分时帧按 ×10000 存，共用 quote 系数
+        # 会让分笔低 10×；用 get_tick_coefficient 才对。与实时分笔同口径。
+        self.coefficient = get_tick_coefficient(market=market, code=code)
         self.market = market
         self.code = code
 

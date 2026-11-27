@@ -10,7 +10,7 @@ from tdxpy.parser.base import BaseParser
 
 
 class GetIndexBarsCmd(BaseParser):
-    def setParams(self, category, market, code, start, count, adjust=0):
+    def setParams(self, category, market, code, start, count, adjust=0, parameter=1):
         """
 
         :param category:
@@ -19,6 +19,7 @@ class GetIndexBarsCmd(BaseParser):
         :param start:
         :param count:
         :param adjust: 服务端复权模式：0=不复权 1=前复权 2=后复权（仅新协议 42 字节 payload 支持）
+        :param parameter: 参数化周期 N（category=8 时 = N 分钟）。默认 1 保持既有行为。
         """
         if type(code) is str:
             code = code.encode("utf-8")
@@ -36,7 +37,7 @@ class GetIndexBarsCmd(BaseParser):
                 market,
                 code,
                 category,
-                1,
+                parameter,
                 start,
                 count,
                 0,
@@ -55,7 +56,7 @@ class GetIndexBarsCmd(BaseParser):
                 market,
                 code,
                 category,
-                1,
+                parameter,
                 start,
                 count,
                 adjust,
@@ -87,8 +88,11 @@ class GetIndexBarsCmd(BaseParser):
             price_high_diff, pos = get_price(body_buf, pos)
             price_low_diff, pos = get_price(body_buf, pos)
 
-            (vol_raw,) = struct.unpack("<I", body_buf[pos : pos + 4])
-            vol = get_volume(vol_raw)
+            (variant_3,) = struct.unpack("<I", body_buf[pos : pos + 4])  # 量载荷原始位(手数/额)
+            # 指数分钟级数据面不给成交量：variant_3 位实为成交额/100（百元）。
+            # 方案 A：该位置 None，真值已在独立 amount 列（db_vol，元），绝不让错误语义传递。
+            # 日线/周/月（category 4/5/6）vol 是真成交量，保留。
+            vol = None if self.category in (0, 1, 2, 3, 7, 8) else get_volume(variant_3)
 
             pos += 4
 

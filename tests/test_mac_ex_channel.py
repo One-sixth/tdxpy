@@ -115,15 +115,17 @@ class TestExFrame(unittest.TestCase):
         契约语义：帧结构（头 9B + cmd + 载荷布局）逐字节同构——同 market/code
         调用时应得到除 flag 外完全一致的帧。市场段是入参本身，不同市场自然
         不同；若有人改 setParams 重写方式（重排载荷/改字段布局），本断言抓住。
+        参数用合法 std 组合（1/600000）——两个 parser 都接受，本用例只锁帧布局，
+        不锁品种判定（std MAC parser 对 EX market id 已 fail-closed）。
         """
         from tdxpy.parser.mac.mac_bars import MacBarsCmd
         from tdxpy.parser.mac.mac_minute import MacMinuteCmd
         from tdxpy.parser.mac.mac_ticks import MacTicksCmd
 
         cases = [
-            (ExBarsCmd, MacBarsCmd, (74, "AAPL", 4, 0, 20, 0)),
-            (ExMinuteCmd, MacMinuteCmd, (31, "01398", 0)),
-            (ExTicksCmd, MacTicksCmd, (27, "HSI", 0, 0, 50)),
+            (ExBarsCmd, MacBarsCmd, (1, "600000", 4, 0, 20, 0)),
+            (ExMinuteCmd, MacMinuteCmd, (1, "600000", 0)),
+            (ExTicksCmd, MacTicksCmd, (1, "600000", 0, 0, 50)),
         ]
         for ex_cls, mac_cls, args in cases:
             ex_cmd = ex_cls(_FakeClient())
@@ -227,7 +229,9 @@ class TestExTicksParse(unittest.TestCase):
         t = self.rows[0]
         self.assertEqual(t["time"], "15:59:00")
         self.assertAlmostEqual(t["price"], 24173.6191, places=3)
-        self.assertAlmostEqual(t["vol"], 30319.0, places=3)
+        # 2026-11-27 EX27 方案 A：HK 指数逐笔 vol 是金额/1000，清空 vol、真值进 amount(元)
+        self.assertIsNone(t["vol"])
+        self.assertAlmostEqual(t["amount"], 30319.0 * 1000, delta=1000)
 
     def test_minute_aggregate_semantics(self):
         """美股/指数逐笔为分钟级聚合（trade_count=0 与 A 股秒级笔的差异点）。
@@ -235,7 +239,7 @@ class TestExTicksParse(unittest.TestCase):
         2026-11-20 起原始 trade_count 不再输出：美股/指数属「已知空转」，解不出数值列，
         也不落 unknow 列。
         """
-        self.assertIsNone(self.rows[0]["trade_count_kind"])
+        self.assertIsNone(self.rows[0]["variant_1_kind"])
         self.assertIsNone(self.rows[0]["unknow_2"])
 
 

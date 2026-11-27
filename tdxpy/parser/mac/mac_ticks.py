@@ -29,7 +29,7 @@ class MacTicksCmd(BaseParser):
     - ``bs_label``：方向/属性语义（买/卖/中性/盘后/竞价委托/聚合笔/开盘竞价）
     - ``direction``：方向数值 {-1 卖, 0 中性, 1 买}；盘后/竞价委托/指数聚合笔为 None
     - ``bs_second`` / ``time_bs``：期货专用——秒 = ``bs_flag % 10000``，此处还原
-    - ``trade_count_kind``：语义（trades / avg_price / position_change）
+    - ``variant_1_kind``：语义（trades / avg_price / position_change）
     - ``trades``（成交笔数）/ ``avg_price``（指数与 ETF 均价）/ ``position_change``（期货持仓变化）
     - ``unknow_1`` / ``unknow_2``：解不出来的原始值（自增编号：1=方向字段，2=计数字段）
     """
@@ -75,28 +75,39 @@ class MacTicksCmd(BaseParser):
         records = []
         for i in range(count):
             offset = 39 + i * 18
-            time_sec, price, volume, trade_count, bs_flag = struct.unpack_from(
+            time_sec, price, variant_3, variant_1, variant_2 = struct.unpack_from(
                 "<IfI" + self._TRADE_COUNT_FMT + "H", body, offset
-            )
+            )  # variant_3=量载荷 / variant_1=计数字段 / variant_2=方向字段
             hour, minute, second = time_sec // 3600, time_sec % 3600 // 60, time_sec % 60
+            # 指数逐笔的量字段无成交量语义 → vol 置 None，真值进 amount：
+            #   std/A 股指数：variant_3=成交额/100（百元）→ amount=×100（decode_tick_fields 写）
+            #   HK_INDEX(27) EX：variant_3=成交额/1000（千元）→ amount=×1000（此处回填）
+            # 个股/ETF/债券/其他 EX 市场 variant_3 是真量，保留。
+            ex27 = asset_class == "index" and self._EX_CHANNEL and getattr(self, "market", -1) == 27
+            vol_value = None if (asset_class == "index" and (not self._EX_CHANNEL or ex27)) else float(variant_3)
             record = OrderedDict(
                 [
                     ("time", "%02d:%02d:%02d" % (hour, minute, second)),
                     ("price", price),
-                    ("vol", float(volume)),
+                    ("vol", vol_value),
                     ("hour", hour), ("minute", minute), ("second", second),
                 ]
             )
             record.update(
                 decode_tick_fields(
-                    bs_flag,
-                    trade_count,
+                    variant_2,
+                    variant_1,
                     asset_class,
                     ex_channel=self._EX_CHANNEL,
                     hour=hour,
                     minute=minute,
+                    variant_3=float(variant_3),
+                    market=getattr(self, "market", None),
                 )
             )
+            if ex27:
+                # EX27 的 amount 由 decode 恒 None，此处按 ×1000 回填（元）
+                record["amount"] = float(variant_3) * 1000.0
             records.append(record)
 
         # 帧内未解析字节：29B 帧头除 count@29-30、31-38 间隔、记录之后的尾巴

@@ -15,7 +15,7 @@
         "direction": 1,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "trades",
+        "variant_1_kind": "trades",
         "trades": 5,
         "avg_price": null,
         "position_change": null,
@@ -37,7 +37,7 @@
         "direction": -1,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "trades",
+        "variant_1_kind": "trades",
         "trades": 12,
         "avg_price": null,
         "position_change": null,
@@ -59,7 +59,7 @@
         "direction": 0,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "trades",
+        "variant_1_kind": "trades",
         "trades": 0,
         "avg_price": null,
         "position_change": null,
@@ -81,7 +81,7 @@
         "direction": null,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "trades",
+        "variant_1_kind": "trades",
         "trades": 3,
         "avg_price": null,
         "position_change": null,
@@ -103,7 +103,7 @@
         "direction": null,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "trades",
+        "variant_1_kind": "trades",
         "trades": 0,
         "avg_price": null,
         "position_change": null,
@@ -125,7 +125,7 @@
         "direction": 1,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "avg_price",
+        "variant_1_kind": "avg_price",
         "trades": null,
         "avg_price": 4.059,
         "position_change": null,
@@ -147,7 +147,7 @@
         "direction": null,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "trades",
+        "variant_1_kind": "trades",
         "trades": 7,
         "avg_price": null,
         "position_change": null,
@@ -169,7 +169,7 @@
         "direction": null,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "avg_price",
+        "variant_1_kind": "avg_price",
         "trades": null,
         "avg_price": 3515.683,
         "position_change": null,
@@ -191,7 +191,7 @@
         "direction": null,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "avg_price",
+        "variant_1_kind": "avg_price",
         "trades": null,
         "avg_price": 3500.0,
         "position_change": null,
@@ -213,7 +213,7 @@
         "direction": 1,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "trades",
+        "variant_1_kind": "trades",
         "trades": 3,
         "avg_price": null,
         "position_change": null,
@@ -235,7 +235,7 @@
         "direction": -1,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "trades",
+        "variant_1_kind": "trades",
         "trades": 1,
         "avg_price": null,
         "position_change": null,
@@ -257,7 +257,7 @@
         "direction": null,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": null,
+        "variant_1_kind": null,
         "trades": null,
         "avg_price": null,
         "position_change": null,
@@ -279,7 +279,7 @@
         "direction": null,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": null,
+        "variant_1_kind": null,
         "trades": null,
         "avg_price": null,
         "position_change": null,
@@ -301,7 +301,7 @@
         "direction": 1,
         "bs_second": 5,
         "time_bs": "10:30:05",
-        "trade_count_kind": "position_change",
+        "variant_1_kind": "position_change",
         "trades": null,
         "avg_price": null,
         "position_change": 12,
@@ -323,7 +323,7 @@
         "direction": -1,
         "bs_second": 5,
         "time_bs": "10:30:05",
-        "trade_count_kind": "position_change",
+        "variant_1_kind": "position_change",
         "trades": null,
         "avg_price": null,
         "position_change": 12,
@@ -345,7 +345,7 @@
         "direction": 0,
         "bs_second": 59,
         "time_bs": "10:30:59",
-        "trade_count_kind": "position_change",
+        "variant_1_kind": "position_change",
         "trades": null,
         "avg_price": null,
         "position_change": -3,
@@ -367,7 +367,7 @@
         "direction": -1,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": "position_change",
+        "variant_1_kind": "position_change",
         "trades": null,
         "avg_price": null,
         "position_change": 1,
@@ -389,7 +389,7 @@
         "direction": 1,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": null,
+        "variant_1_kind": null,
         "trades": null,
         "avg_price": null,
         "position_change": null,
@@ -411,7 +411,7 @@
         "direction": -1,
         "bs_second": null,
         "time_bs": null,
-        "trade_count_kind": null,
+        "variant_1_kind": null,
         "trades": null,
         "avg_price": null,
         "position_change": null,
@@ -435,7 +435,7 @@
       "nrows": 3,
       "expect": {
         "asset_class": "bond",
-        "trade_count_kind": "trades"
+        "variant_1_kind": "trades"
       },
       "contains": {
         "unknow_bytes": "0:29"
@@ -455,7 +455,7 @@
       "nrows": 3,
       "expect": {
         "asset_class": "bond",
-        "trade_count_kind": "trades"
+        "variant_1_kind": "trades"
       },
       "contains": {}
     },
@@ -474,7 +474,7 @@
       "expect": {
         "asset_class": "fund",
         "bs_label": "盘后",
-        "trade_count_kind": "trades"
+        "variant_1_kind": "trades"
       },
       "contains": {}
     },
@@ -493,7 +493,7 @@
       "expect": {
         "asset_class": "index",
         "bs_label": "聚合笔",
-        "trade_count_kind": "avg_price"
+        "variant_1_kind": "avg_price"
       },
       "contains": {}
     },
@@ -511,7 +511,7 @@
       "nrows": 3,
       "expect": {
         "asset_class": "stock",
-        "trade_count_kind": "trades"
+        "variant_1_kind": "trades"
       },
       "contains": {
         "unknow_bytes": "0:29"
@@ -554,6 +554,55 @@
       "contains": {}
     },
     {
+      "id": "std_ticks_preferred",
+      "call": "ticks",
+      "args": [
+        "sz.140001"
+      ],
+      "kwargs": {
+        "date": "20211026",
+        "all": false
+      },
+      "row": 0,
+      "nrows": 1,
+      "expect": {
+        "asset_class": "preferred",
+        "time": "15:31",
+        "price": 104.68,
+        "vol": 146000,
+        "unknow_1": 2,
+        "unknow_2": null,
+        "bs_label": null,
+        "direction": null,
+        "trades": null
+      },
+      "contains": {}
+    },
+    {
+      "id": "mac_ticks_preferred",
+      "call": "mac_ticks",
+      "args": [
+        "sz.140001"
+      ],
+      "kwargs": {
+        "date": "20211026",
+        "count": 3
+      },
+      "row": 0,
+      "nrows": 1,
+      "expect": {
+        "asset_class": "preferred",
+        "time": "15:31:03",
+        "price": 104.68,
+        "vol": 146000,
+        "unknow_1": 2,
+        "unknow_2": 0,
+        "trades": null,
+        "direction": null
+      },
+      "contains": {}
+    },
+    {
       "id": "mac_ex_ticks_us",
       "call": "mac_ex_ticks",
       "args": [
@@ -567,7 +616,7 @@
       "nrows": 3,
       "expect": {
         "asset_class": "stock",
-        "trade_count_kind": null
+        "variant_1_kind": null
       },
       "contains": {}
     },
@@ -585,7 +634,7 @@
       "nrows": 3,
       "expect": {
         "asset_class": "futures",
-        "trade_count_kind": "position_change"
+        "variant_1_kind": "position_change"
       },
       "contains": {}
     },

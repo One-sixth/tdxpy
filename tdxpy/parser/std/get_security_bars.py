@@ -10,7 +10,7 @@ from tdxpy.parser.base import BaseParser
 
 
 class GetSecurityBarsCmd(BaseParser):
-    def setParams(self, category, market, code, start, count, adjust=0):
+    def setParams(self, category, market, code, start, count, adjust=0, parameter=1):
         """
         构建请求
         :param category:
@@ -19,6 +19,8 @@ class GetSecurityBarsCmd(BaseParser):
         :param start:
         :param count:
         :param adjust: 服务端复权模式：0=不复权 1=前复权 2=后复权（仅新协议 42 字节 payload 支持）
+        :param parameter: 参数化周期 N（category=8 时 = N 分钟）。默认 1 保持既有行为。
+                          2026-11-30 在线实锤 category=8 + parameter=N → N 分钟 bar。
         """
         if type(code) is str:
             code = code.encode("utf-8")
@@ -36,7 +38,7 @@ class GetSecurityBarsCmd(BaseParser):
                 market,
                 code,
                 category,
-                1,
+                parameter,
                 start,
                 count,
                 0,
@@ -58,7 +60,7 @@ class GetSecurityBarsCmd(BaseParser):
                 market,
                 code,
                 category,
-                1,
+                parameter,
                 start,
                 count,
                 adjust,
@@ -91,8 +93,8 @@ class GetSecurityBarsCmd(BaseParser):
             price_high_diff, pos = get_price(body_buf, pos)
             price_low_diff, pos = get_price(body_buf, pos)
 
-            (vol_raw,) = struct.unpack("<I", body_buf[pos : pos + 4])
-            vol = get_volume(vol_raw)
+            (variant_3,) = struct.unpack("<I", body_buf[pos : pos + 4])  # 量载荷原始位
+            vol = get_volume(variant_3)
 
             pos += 4
 

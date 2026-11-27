@@ -198,18 +198,21 @@ class TestPagingStallIntegration(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 class TestIndexBoardCode(unittest.TestCase):
     def test_mappings(self):
-        self.assertEqual(_index_board_code("000300"), 31300)
-        self.assertEqual(_index_board_code("000016"), 31016)
-        self.assertEqual(_index_board_code("399001"), 30001)
-        self.assertEqual(_index_board_code("399006"), 30006)
-        self.assertEqual(_index_board_code("899050"), 32050)
-        self.assertEqual(_index_board_code("880300"), 20300)
+        self.assertEqual(_index_board_code(1, "000300"), 31300)
+        self.assertEqual(_index_board_code(1, "000016"), 31016)
+        self.assertEqual(_index_board_code(0, "399001"), 30001)
+        self.assertEqual(_index_board_code(0, "399006"), 30006)
+        self.assertEqual(_index_board_code(2, "899050"), 32050)
+        self.assertEqual(_index_board_code(1, "880300"), 20300)
+        self.assertEqual(_index_board_code(1, "881248"), 21248)  # v0.2.8 补 881
 
     def test_non_index_raises(self):
         with self.assertRaises(ValueError):
-            _index_board_code("600000")
+            _index_board_code(1, "600000")
         with self.assertRaises(ValueError):
-            _index_board_code("110090")
+            _index_board_code(1, "110090")
+        with self.assertRaises(ValueError):
+            _index_board_code(1, "888880")  # 新标准券无板块码映射
 
 
 # --------------------------------------------------------------------------- #
@@ -260,7 +263,7 @@ class TestIndexTradeStats(unittest.TestCase):
         self.assertEqual(len(out), 1)
         row = out[out["minute"] == "09:30"].iloc[0]
         self.assertEqual(float(row["vol"]), 350.0)
-        self.assertEqual(int(row["trade_count"]), 6)
+        self.assertEqual(int(row["trades"]), 6)
         self.assertEqual(float(row["cum_vol"]), 350.0)
         self.assertEqual(float(row["cum_trades"]), 6)
         # 每个并发 worker 的 client 都被 close（资源回收）

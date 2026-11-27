@@ -64,7 +64,7 @@ class TdxMinBarReader(BaseReader):
                         ("low", row[4] / 100),
                         ("close", row[5] / 100),
                         ("amount", row[6]),
-                        ("volume", row[7]),
+                        ("vol", row[7]),
                         # ('unknown', row[8])
                     ]
                 )
@@ -80,6 +80,6 @@ class TdxMinBarReader(BaseReader):
         """
         df = pd.DataFrame(data=self.parse_data_by_file(code_or_file))
         df.index = pd.to_datetime(df.date)
-        df = df[["open", "high", "low", "close", "amount", "volume"]]
+        df = df[["open", "high", "low", "close", "amount", "vol"]]
 
         return df

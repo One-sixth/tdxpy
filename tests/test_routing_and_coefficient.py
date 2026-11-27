@@ -189,7 +189,9 @@ class TestIndexCodeRouting(unittest.TestCase):
         self.assertFalse(_is_index_code(1, "600519"))
         self.assertFalse(_is_index_code(0, "300536"))
         self.assertFalse(_is_index_code(1, "510300"))  # 基金不是指数
-        self.assertFalse(_is_index_code(9, "000001"))  # 未知市场无前缀表 → False
+        # v0.2.8 fail-closed：未知市场不再静默 False，改抛 NotImplementedError
+        with self.assertRaises(NotImplementedError):
+            _is_index_code(9, "000001")
 
 
 class TestExMarketEnum(unittest.TestCase):

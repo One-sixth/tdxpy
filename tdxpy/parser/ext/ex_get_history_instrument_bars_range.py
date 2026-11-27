@@ -4,6 +4,7 @@ from collections import OrderedDict
 
 from tdxpy.parser.base import BaseParser
 from tdxpy.parser.ext.ex_get_instrument_bars import _AMOUNT_MARKETS
+from tdxpy.parser.ext.ex_get_instrument_bars import _EX_INDEX_AMOUNT_MARKETS
 
 
 class GetHistoryInstrumentBarsRange(BaseParser):
@@ -63,14 +64,24 @@ class GetHistoryInstrumentBarsRange(BaseParser):
         pos = pos + 2
 
         for _ in range(ret_count):
-            (d1, d2, open_price, high, low, close, position, trade, settlementprice) = struct.unpack(
+            (d1, d2, open_price, high, low, close, position, variant_3, settlementprice) = struct.unpack(
                 "<HHffffIIf", body_buf[pos : pos + 32]
-            )  # noqa
+            )  # noqa  # variant_3=第6字段量载荷(102真量/其余None)
 
             # 24B 数据段与 0x23FF 的 28B 记录逐字节同构（前缀仅日期/时间拆分方式不同），
             # 第 5 字段同样按市场分型（2026-11-05 交叉复审发现：在线恒等式实锤——
-            # us.AAPL amount/(close×trade)≈1.0、hk.01398 ≈100.0（vol=手））。
-            if self.market in _AMOUNT_MARKETS:
+            # us.AAPL amount/(close×vol)≈1.0、hk.01398 ≈100.0（vol=手））。
+            if self.market in _EX_INDEX_AMOUNT_MARKETS:
+                # EX 金额型指数（27/62/68/69/70/102）：slot5 f32 成交额百万元，
+                # 铁律 amount=×1e6 元。slot6（vol 位）：102 CNI 实测=真成交量（万手，
+                # 与 mac_ex_bars.vol 逐值 1.0000），2026-12-03 开 vol；其余金额型
+                # 指数未验证、维持 None（待各自 oracle）。position 垃圾量级 → 清空。
+                (variant_4,) = struct.unpack("<f", body_buf[pos + 20 : pos + 24])
+                amount = variant_4 * 1e6
+                position = 0.0
+                if self.market != 102:
+                    variant_3 = None  # 仅 102 开真量，其余维持 None（禁写 0 误表零成交）
+            elif self.market in _AMOUNT_MARKETS:
                 # 32B = d1(2) + d2(2) + 24B 数据段；slot5 在数据段 offset 16 = 记录 offset 20
                 (amount,) = struct.unpack("<f", body_buf[pos + 20 : pos + 24])
                 position = 0.0  # 权益类无持仓概念，占位保持列结构
@@ -98,7 +109,7 @@ class GetHistoryInstrumentBarsRange(BaseParser):
                     ("low", low),
                     ("close", close),
                     ("position", position),
-                    ("trade", trade),
+                    ("vol", variant_3),
                     ("settlementprice", settlementprice),  # noqa
                     ("amount", amount),
                 ]

@@ -2,7 +2,7 @@
 import struct
 
 from tdxpy.frame_residue import residue_hex
-from tdxpy.helper import get_price, get_security_coefficient, get_time
+from tdxpy.helper import get_price, get_tick_coefficient, get_time
 from tdxpy.parser.base import BaseParser
 from tdxpy.tick_fields import build_std_tick_row, classify_std_asset
 
@@ -20,9 +20,11 @@ class GetTransactionData(BaseParser):
         # 匹配，存 bytes 会得到 "b'600000'" 而落到未登记段（asset_class=None，解码全废）
         self.market = market
         self.code = code
-        # 与历史分笔同口径：价格系数按代码段取（A 股 0.01 / ETF 0.001 / 转债 0.0001），
-        # 硬编码 /100 会让 ETF 价格虚高 10 倍、转债 100 倍（复审核对 MAC 同日数据发现）。
-        self.coefficient = get_security_coefficient(market=market, code=code)
+        # 分笔专用系数（2026-11-30 债券 10× 修复）：分笔帧债券类按 ×1000 存、
+        # quote/分时帧按 ×10000 存，故 0.0001 档（含 BJ 优先股/定转）分笔系数 ×10。
+        # 禁用 get_security_coefficient（quote 尺度）——会让分笔债券价格低 10×。
+        # 非 0.0001 档（A 股 0.01 / ETF 0.001）两帧同尺度，系数不变。
+        self.coefficient = get_tick_coefficient(market=market, code=code)
 
         if type(code) is str:
             code = code.encode("utf-8")

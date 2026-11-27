@@ -33,6 +33,7 @@ from tdxpy.helper import get_price
 from tdxpy.helper import get_security_coefficient
 from tdxpy.helper import get_volume
 from tdxpy.parser.base import BaseParser
+from tdxpy.tick_fields import classify_std_asset
 
 #: 0x0547 请求消息路由段（高 16 位 0x0029，低 16 位为请求序号，0 保留给推送）
 MSG_ID_ROUTE = 0x0029_0000
@@ -184,21 +185,22 @@ def _parse_refresh_record(rec):
     for _ in range(5):
         bid_diff, pos = _varint(pos)
         ask_diff, pos = _varint(pos)
-        bid_vol, pos = _varint(pos)
-        ask_vol, pos = _varint(pos)
+        # 一档量原始载荷：个股=挂单量、指数=涨跌家数（variant_6，多义勿当固定挂单量）
+        variant_6_bid, pos = _varint(pos)
+        variant_6_ask, pos = _varint(pos)
         buy_levels.append(
             OrderedDict(
                 [
-                    ("price", round((price_raw + bid_diff) * coefficient, 6)),
-                    ("volume", bid_vol),
+                    ("bid_price", round((price_raw + bid_diff) * coefficient, 6)),
+                    ("bid_vol", variant_6_bid),
                 ]
             )
         )
         sell_levels.append(
             OrderedDict(
                 [
-                    ("price", round((price_raw + ask_diff) * coefficient, 6)),
-                    ("volume", ask_vol),
+                    ("ask_price", round((price_raw + ask_diff) * coefficient, 6)),
+                    ("ask_vol", variant_6_ask),
                 ]
             )
         )
@@ -209,7 +211,12 @@ def _parse_refresh_record(rec):
         f"{update_time_raw // 10000:02d}:{update_time_raw // 100 % 100:02d}:{update_time_raw % 100:02d}"
     )
 
-    return OrderedDict(
+    # 指数盘口字段语义错位（2026-11-27 实证，同 0x053E）：buy_levels[0].bid_vol /
+    # sell_levels[0].ask_vol 实为涨跌家数、其余档位与 cur_vol 无效。按「错误语义不传递」：
+    # 指数行嵌套五档整体置 None、cur_vol 置 None，真值写入新增 up_count/down_count；
+    # 个股行全保留。判定用 classify_std_asset（权威，含 SH 881 全段）。
+    is_index = classify_std_asset(market, code) == "index"
+    row = OrderedDict(
         [
             ("market", market),
             ("code", code),
@@ -235,6 +242,16 @@ def _parse_refresh_record(rec):
             ("tail_raw", tail_raw),
         ]
     )
+    if is_index:
+        row["up_count"] = buy_levels[0]["bid_vol"] if buy_levels else None
+        row["down_count"] = sell_levels[0]["ask_vol"] if sell_levels else None
+        row["buy_levels"] = None
+        row["sell_levels"] = None
+        row["cur_vol"] = None
+    else:
+        row["up_count"] = None
+        row["down_count"] = None
+    return row
 
 
 class RefreshStreamCmd(BaseParser):

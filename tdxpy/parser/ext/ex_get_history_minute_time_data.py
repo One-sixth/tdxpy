@@ -20,9 +20,11 @@ class GetHistoryMinuteTimeData(BaseParser):
         pos += 20
 
         result = []
+        # HK_INDEX(27) EX 历史分时：variant_3 位是成交额/1000 → vol=None + 末尾 amount=variant_3×1000（元）
+        ex27 = market == 27
 
         for _ in range(num):
-            raw_time, price, avg_price, volume, amount = struct.unpack("<HffII", body_buf[pos : pos + 18])
+            raw_time, price, avg_price, variant_3, amount = struct.unpack("<HffII", body_buf[pos : pos + 18])
 
             pos += 18
 
@@ -41,8 +43,9 @@ class GetHistoryMinuteTimeData(BaseParser):
                         ("day_offset", day_offset),
                         ("price", price),
                         ("avg_price", avg_price),
-                        ("volume", volume),
+                        ("vol", None if ex27 else variant_3),
                         ("open_interest", amount),
+                        ("amount", float(variant_3) * 1000.0 if ex27 else None),
                     ]
                 )
             )

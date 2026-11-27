@@ -37,7 +37,11 @@ GUARD_MISSING = (
     "\n⚠️⚠️⚠️ 锚点矩阵无法连接服务器——历史数据不变性守护本次未验证: {}"
 )
 
-INDEX_CODES = {"999999", "399001", "399006", "899050"}
+# 显式锚点：键必须带市场维度（sh.000001 是指数、sz.000001 是个股）。
+# 不调用被测函数当预言机——否则口径回归会连基线一起错。
+INDEX_KEYS = frozenset({
+    (1, "999999"), (0, "399001"), (0, "399006"), (2, "899050"),
+})
 
 
 def _load() -> dict:
@@ -73,7 +77,7 @@ class _BarCache:
         if key in self.pages:
             return self.pages[key]
         rows: list[dict] = []
-        fetch = self.api.get_index_bars if code in INDEX_CODES else self.api.get_security_bars
+        fetch = self.api.get_index_bars if (market, code) in INDEX_KEYS else self.api.get_security_bars
         for p in range(12):
             try:
                 page = fetch(category, market, code, p * 800, 800) or []

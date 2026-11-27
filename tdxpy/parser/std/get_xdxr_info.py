@@ -70,28 +70,29 @@ class GetXdXrInfo(BaseParser):
             (category,) = struct.unpack("<B", body_buf[pos : pos + 1])
             pos += 1
 
-            suogu = None
-            panqianliutong, panhouliutong, qianzongguben, houzongguben = None, None, None, None
-            songzhuangu, fenhong, peigu, peigujia = None, None, None, None
-            fenshu, xingquanjia = None, None
+            share_lockup = None
+            float_shares_before, float_shares_after, total_shares_before, total_shares_after = None, None, None, None
+            bonus_share, dividend, allot_share, allot_price = None, None, None, None
+            split_ratio, new_price = None, None
 
             if category == 1:
-                fenhong, peigujia, songzhuangu, peigu = struct.unpack("<ffff", body_buf[pos : pos + 16])
+                dividend, allot_price, bonus_share, allot_share = struct.unpack("<ffff", body_buf[pos : pos + 16])
             elif category in [11, 12]:
-                _, _, suogu, _ = struct.unpack("<IIfI", body_buf[pos : pos + 16])
+                _, _, share_lockup, _ = struct.unpack("<IIfI", body_buf[pos : pos + 16])
             elif category in [13, 14]:
-                xingquanjia, _, fenshu, _ = struct.unpack("<fIfI", body_buf[pos : pos + 16])
+                new_price, _, split_ratio, _ = struct.unpack("<fIfI", body_buf[pos : pos + 16])
             else:
-                panqianliutong_raw, qianzongguben_raw, panhouliutong_raw, houzongguben_raw = struct.unpack(
+                float_shares_before_raw, total_shares_before_raw, float_shares_after_raw, total_shares_after_raw = struct.unpack(
                     "<IIII", body_buf[pos : pos + 16]
                 )
-                panqianliutong = _get_v(panqianliutong_raw)
-                panhouliutong = _get_v(panhouliutong_raw)
-                qianzongguben = _get_v(qianzongguben_raw)
-                houzongguben = _get_v(houzongguben_raw)
+                float_shares_before = _get_v(float_shares_before_raw)
+                float_shares_after = _get_v(float_shares_after_raw)
+                total_shares_before = _get_v(total_shares_before_raw)
+                total_shares_after = _get_v(total_shares_after_raw)
 
             pos += 16
 
+            # 2026-11-29 拼音字段全改英文（注释=中文语义，便于识别）
             row = OrderedDict(
                 [
                     ("year", year),
@@ -99,17 +100,17 @@ class GetXdXrInfo(BaseParser):
                     ("day", day),
                     ("category", category),
                     ("name", self.get_category_name(category)),
-                    ("fenhong", fenhong),
-                    ("peigujia", peigujia),
-                    ("songzhuangu", songzhuangu),
-                    ("peigu", peigu),
-                    ("suogu", suogu),
-                    ("panqianliutong", panqianliutong),
-                    ("panhouliutong", panhouliutong),
-                    ("qianzongguben", qianzongguben),
-                    ("houzongguben", houzongguben),
-                    ("fenshu", fenshu),
-                    ("xingquanjia", xingquanjia),
+                    ("dividend", dividend),  # 分红（原 fenhong）
+                    ("allot_price", allot_price),  # 配股价（原 peigujia）
+                    ("bonus_share", bonus_share),  # 送转股（原 songzhuangu）
+                    ("allot_share", allot_share),  # 配股（原 peigu）
+                    ("share_lockup", share_lockup),  # 锁定期（原 suogu）
+                    ("float_shares_before", float_shares_before),  # 盘前流通股本（原 panqianliutong）
+                    ("float_shares_after", float_shares_after),  # 盘后流通股本（原 panhouliutong）
+                    ("total_shares_before", total_shares_before),  # 盘前总股本（原 qianzongguben）
+                    ("total_shares_after", total_shares_after),  # 盘后总股本（原 houzongguben）
+                    ("split_ratio", split_ratio),  # 拆分比例（原 fenshu）
+                    ("new_price", new_price),  # 行权价（原 xingquanjia）
                 ]
             )
             rows.append(row)

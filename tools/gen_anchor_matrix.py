@@ -95,7 +95,10 @@ STD_BARS: list[tuple[int, str, str]] = [
     (0, "399006", "2015-06-12"), (0, "399006", "2026-11-06"),
     (2, "899050", "2026-10-15"), (2, "899050", "2026-11-06"),
 ]
-STD_INDEX_CODES = {"999999", "399001", "399006", "899050"}
+# 显式锚点：键必须带市场维度（sh.000001 指数 vs sz.000001 个股），不使用被测函数当预言机。
+STD_INDEX_KEYS = frozenset({
+    (1, "999999"), (0, "399001"), (0, "399006"), (2, "899050"),
+})
 
 STD_TICKS = [
     (1, "600000", "2000-06-09"), (1, "600000", "2015-06-05"), (1, "600000", "2026-11-06"),
@@ -149,7 +152,7 @@ class BarCache:
             return self.pages[key]
         rows: list[dict] = []
         for p in range(12):  # 12×800 = 9600 根，覆盖 26 年
-            fetch = self.api.get_index_bars if code in STD_INDEX_CODES else self.api.get_security_bars
+            fetch = self.api.get_index_bars if (market, code) in STD_INDEX_KEYS else self.api.get_security_bars
             try:
                 page = fetch(category, market, code, p * 800, 800) or []
             except Exception:

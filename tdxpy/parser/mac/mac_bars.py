@@ -28,6 +28,12 @@ _MAC_PERIOD = {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 1
 #: 分钟周期（决定是否解析 time_num 为时刻）：5min/15min/30min/1h/1min 系
 _MINUTE_CATEGORIES = (0, 1, 2, 3, 7, 8)
 
+#: EX 金额型指数市场：field5 是 f32 成交额(百万元)，铁律 amount 统一为元 → ×1e6。
+#: 27 HK_INDEX / 62 CSI / 102 CNI / 68-70（oracle 逐值确证，2026-11-28/29）。
+#: ⚠️ 仅按 market 特化，禁按 asset_class 一刀切（CSI62/CNI102 真量 vol 保留）；
+#: GLOBAL(12) 等未确证市场不在此集合，field5 维持原语义（fail-closed）。
+_EX_AMOUNT_MARKETS = frozenset({27, 62, 68, 69, 70, 102})
+
 
 class MacBarsCmd(BaseParser):
     """MAC 通道 K 线（0x122E，支持复权；每条 36B：ymd u32 + time u32 + 7×f32）。
@@ -112,9 +118,9 @@ class MacBarsCmd(BaseParser):
         klines = []
         for i in range(count):
             offset = 33 + i * 36
-            ymd, time_num, open_, high, low, close, field5, vol, field7 = struct.unpack_from(
+            ymd, time_num, open_, high, low, close, variant_4, variant_3, variant_5 = struct.unpack_from(
                 "<II7f", body, offset
-            )
+            )  # variant_4=第5字段(多义:额/持仓/ID)、variant_3=量载荷(手数/额)、variant_5=第7字段(股本/涨跌家数/结算价)
             if ymd < 19900101 or ymd > 20991231:
                 continue
 
@@ -132,30 +138,42 @@ class MacBarsCmd(BaseParser):
                 hour, minute = 15, 0
 
             # 第 5/7 个 float 按品种三分型（2026-11-20 定案，见类 docstring）
-            amount = field5
+            amount = variant_4
             position = 0.0
             float_shares = None
             up_count = None
             down_count = None
             settlement = None
             if asset_class == "futures":
-                position = int(round(field5))       # 期货：第 5 float = 持仓量
-                settlement = field7                  # 第 7 float = 结算价
+                position = int(round(variant_4))     # 期货：第 5 float = 持仓量
+                settlement = variant_5              # 第 7 float = 结算价
                 amount = 0.0                         # 期货无成交额（与 0x23FF 解析一致）
             elif asset_class == "index":
                 if not ex_channel:
                     # A 股指数：第 7 字段是 u16 上涨家数 | u16 下跌家数（非 float）
-                    raw7 = struct.unpack("<I", struct.pack("<f", field7))[0]
+                    raw7 = struct.unpack("<I", struct.pack("<f", variant_5))[0]
                     up_count = raw7 & 0xFFFF
                     down_count = (raw7 >> 16) & 0xFFFF
+                    # 指数分钟级数据面不给成交量：variant_3 位实为成交额/100（百元）。
+                    # 方案 A：该位置 None，真值已在独立 amount 列（variant_4，元）。日/周/月是真量，保留。
+                    if self.is_minute:
+                        variant_3 = None
+                elif getattr(self, "market", -1) in _EX_AMOUNT_MARKETS:
+                    # EX 金额型指数（27 HK_INDEX + 62/68/69/70/102）：variant_4 是 f32
+                    # 成交额(百万元)，铁律 amount 统一为元 → variant_4×1e6。
+                    # 仅 27 的量字段是金额（日线 vol=元/1e7、分钟=元/1e4）→ variant_3=None；
+                    # 62/102/68/69/70 的 vol 是真量，禁止清空。
+                    if getattr(self, "market", -1) == 27:
+                        variant_3 = None
+                    amount = variant_4 * 1e6
             elif asset_class in ("stock", "fund"):
-                float_shares = field7                # 个股/基金：第 7 float = 流通股本/份额（万）
+                float_shares = variant_5             # 个股/基金：第 7 float = 流通股本/份额（万）
 
             klines.append(
                 OrderedDict(
                     [
                         ("open", open_), ("close", close), ("high", high), ("low", low),
-                        ("vol", vol), ("amount", amount),
+                        ("vol", variant_3), ("amount", amount),
                         ("year", year), ("month", month), ("day", day),
                         ("hour", hour), ("minute", minute),
                         ("datetime", "%d-%02d-%02d %02d:%02d" % (year, month, day, hour, minute)),

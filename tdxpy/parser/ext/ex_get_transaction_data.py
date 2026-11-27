@@ -3,17 +3,29 @@ import datetime
 import struct
 from collections import OrderedDict
 
+from tdxpy.frame_residue import residue_hex
 from tdxpy.parser.base import BaseParser
 
 
 class GetTransactionData(BaseParser):
-    def setParams(self, market, code, start, count):
+    #: 港股系市场：direction 用「方向码×256+秒」独立编码（0=B / 256=S / 512=中性）。
+    HK_STYLE_MARKETS = frozenset({31, 48, 49})
+    #: 外盘期货逐笔 zengcang 是日级 ΔOI 错配伪值（2026-11-30 路2取证 + 915/915 OI 闭环）：
+    #: GC00Y 某笔 vol=6 手却 pc=−30853 物理不可能、11天中10天 Σpc==当日 ΔOI。
+    #: 与历史通道 GetHistoryTransactionData.POS_UNRELIABLE_MARKETS 及 tick_fields
+    #: 的 _EX_FUTURES_POS_UNRELIABLE 同一集合——**三条路径一致**清 None。
+    POS_UNRELIABLE_MARKETS = frozenset({16, 17, 18, 23})
+
+    def setParams(self, market, code, start, count, ignore_invalid_second=False,
+                  ignore_invalid_time=False):
         """
 
         :param market:
         :param code:
         :param start:
         :param count:
+        :param ignore_invalid_second: True 时秒位越界置 None（默认 False=raise）
+        :param ignore_invalid_time: True 时分越界置 None（默认 False=raise）
         """
         if type(code) is str:
             code = code.encode("utf-8")
@@ -22,6 +34,8 @@ class GetTransactionData(BaseParser):
         pkg.extend(struct.pack("<B9siH", market, code, start, count))
 
         self.send_pkg = pkg
+        self.ignore_invalid_second = ignore_invalid_second
+        self.ignore_invalid_time = ignore_invalid_time
 
     def parseResponse(self, body_buf):
         """
@@ -34,100 +48,143 @@ class GetTransactionData(BaseParser):
 
         pos += 16
         result = []
-        nature_name = ""
+        position_label = ""
+        # HK_INDEX(27) 逐笔 variant_3 位是成交额/1000 → vol=None + 末尾 amount=variant_3×1000（元）
+        ex27 = market == 27
+        # 外盘期货 16/17/18/23 逐笔 zengcang 是日级 ΔOI 错配伪值 → 一律清 None
+        pos_unreliable = market in self.POS_UNRELIABLE_MARKETS
+        ignore_invalid_second = getattr(self, "ignore_invalid_second", False)
+        ignore_invalid_time = getattr(self, "ignore_invalid_time", False)
 
-        for _ in range(num):
-            raw_time, price, volume, zengcang, direction = struct.unpack("<HIIiH", body_buf[pos : pos + 16])
+        for rec_idx in range(num):
+            raw_time, price, variant_3, variant_1, variant_2 = struct.unpack("<HIIiH", body_buf[pos : pos + 16])
 
             pos += 16
             hour = raw_time // 60
-
             minute = raw_time % 60
-            second = direction % 10000
-            nature = direction  # 保持老接口的兼容性
+            # 时分越界（两通道统一）：默认带上下文 raise（修复前 datetime.time 裸崩
+            # "hour must be in 0..23" 无 market/code）；ignore 开关置 None + 0 占位。
+            invalid_time = not (0 <= hour <= 23 and 0 <= minute <= 59)
+            if invalid_time:
+                if not ignore_invalid_time:
+                    raise ValueError(
+                        f"EX 当日逐笔时分越界：market={market} code={code.decode('utf-8', 'replace').rstrip(chr(0))} "
+                        f"record[{rec_idx}] raw_time={raw_time} → hour={hour} minute={minute} 越界；"
+                        f"如确认为已知畸形帧请传 ignore_invalid_time=True 置 hour/minute 为 None"
+                    )
+                hour_out, minute_out = None, None
+                hour, minute = 0, 0  # 仅用于构造 date 占位
+            else:
+                hour_out, minute_out = hour, minute
+            nature = variant_2  # 保持老接口的兼容性
 
+            # 港股系（31/48/49）独立编码「方向码×256+秒」：0=B / 256=S / 512=中性。
+            # 秒位分型：港股系取 %256（512→0秒），其余取 %10000（10005→5秒）。
+            hk_style = market in self.HK_STYLE_MARKETS
+            second = variant_2 % 256 if hk_style else variant_2 % 10000
+
+            # 秒位越界（两通道统一）：港股系 %256 后应为 0..59（512→0 合法），
+            # 其余市场 %10000 后应为 0..59。越界默认 raise，ignore 开关置 None。
             if second > 59:
-                second = 0
+                if not ignore_invalid_second:
+                    raise ValueError(
+                        f"EX 当日逐笔秒位越界：market={market} code={code.decode('utf-8', 'replace').rstrip(chr(0))} "
+                        f"record[{rec_idx}] direction={variant_2} 秒位={second}>59，"
+                        f"港股系按方向码×256、其余按×10000 解码；如确认为已知合法编码请传 "
+                        f"ignore_invalid_second=True 置秒为 None"
+                    )
+                second = None
 
-            date = datetime.datetime.combine(datetime.date.today(), datetime.time(hour, minute, second))
+            # second=None（ignore 开关吞掉的越界秒）：用 0 秒构造 date 占位，
+            # second 列显式输出 None，表达"真实秒未知"。
+            date = datetime.datetime.combine(
+                datetime.date.today(),
+                datetime.time(hour, minute, second if second is not None else 0))
 
-            value = direction // 10000
-            # 港股/创业板（31/48）独立编码：nature 0=B / 256=S / 其他=中性，
-            # 不是「方向码×10000+秒」——拆分列置 None（2026-11-20）。
-            hk_style = market in [31, 48]
+            value = variant_2 // 256 if hk_style else variant_2 // 10000  # 港股系×256分型
 
             if value == 0:
                 direction = 1
-                if zengcang > 0:
-                    if volume > zengcang:
-                        nature_name = "多开"
-                    elif volume == zengcang:
-                        nature_name = "双开"
-                elif zengcang == 0:
-                    nature_name = "多换"
+                if variant_1 > 0:
+                    if variant_3 > variant_1:
+                        position_label = "多开"
+                    elif variant_3 == variant_1:
+                        position_label = "双开"
+                elif variant_1 == 0:
+                    position_label = "多换"
                 else:
-                    if volume == -zengcang:
-                        nature_name = "双平"
+                    if variant_3 == -variant_1:
+                        position_label = "双平"
                     else:
-                        nature_name = "空平"
+                        position_label = "空平"
             elif value == 1:
                 direction = -1
-                if zengcang > 0:
-                    if volume > zengcang:
-                        nature_name = "空开"
-                    elif volume == zengcang:
-                        nature_name = "双开"
-                elif zengcang == 0:
-                    nature_name = "空换"
+                if variant_1 > 0:
+                    if variant_3 > variant_1:
+                        position_label = "空开"
+                    elif variant_3 == variant_1:
+                        position_label = "双开"
+                elif variant_1 == 0:
+                    position_label = "空换"
                 else:
-                    if volume == -zengcang:
-                        nature_name = "双平"
+                    if variant_3 == -variant_1:
+                        position_label = "双平"
                     else:
-                        nature_name = "多平"
+                        position_label = "多平"
             else:
                 direction = 0
-                if zengcang > 0:
-                    if volume > zengcang:
-                        nature_name = "开仓"
-                    elif volume == zengcang:
-                        nature_name = "双开"
-                elif zengcang < 0:
-                    if volume > -zengcang:
-                        nature_name = "平仓"
-                    elif volume == -zengcang:
-                        nature_name = "双平"
+                if variant_1 > 0:
+                    if variant_3 > variant_1:
+                        position_label = "开仓"
+                    elif variant_3 == variant_1:
+                        position_label = "双开"
+                elif variant_1 < 0:
+                    if variant_3 > -variant_1:
+                        position_label = "平仓"
+                    elif variant_3 == -variant_1:
+                        position_label = "双平"
                 else:
-                    nature_name = "换手"
+                    position_label = "换手"
 
-            if market in [31, 48]:
+            if hk_style:  # 港股系 31/48/49：0=B / 256=S / 512=中性
                 if nature == 0:
                     direction = 1
-                    nature_name = "B"
+                    position_label = "B"
                 elif nature == 256:
                     direction = -1
-                    nature_name = "S"
+                    position_label = "S"
                 else:  # 512
                     direction = 0
-                    nature_name = ""
+                    position_label = ""
 
             result.append(
                 OrderedDict(
                     [
                         ("date", date),
-                        ("hour", hour),
-                        ("minute", minute),
-                        ("second", second),
+                        ("hour", hour_out),
+                        ("minute", minute_out),
+                        ("second", second),  # 真实秒（ignore 开关吞掉的越界秒为 None）
                         ("price", price),
-                        ("volume", volume),
-                        ("zengcang", zengcang),
+                        ("vol", None if ex27 else variant_3),
+                        # 外盘期货 16/17/18/23：zengcang 是日级 ΔOI 错配伪值 → 清 None；
+                        # nature_name（开平标签）由它推导同样不可靠 → 一并清 None。
+                        ("position_change", None if pos_unreliable else variant_1),
                         ("nature", nature),
-                        # 多义字段拆分：期货/权益类 nature = 方向码×10000+秒；港股（31/48）不拆分
+                        # 多义字段拆分：期货/权益类 nature = 方向码×10000+秒；港股系不拆分
                         ("nature_mark", None if hk_style else value),
                         ("nature_value", None if hk_style else nature % 10000),
-                        ("nature_name", nature_name),
+                        ("position_label", None if pos_unreliable else position_label),
                         ("direction", direction),
+                        ("amount", float(variant_3) * 1000.0 if ex27 else None),
                     ]
                 )
             )
+
+        # 16B 头（market/code/4B 间隔/num）+ 记录区之外的尾巴落 unknow_bytes，
+        # 与历史通道一致（EX_TICK_COLS 空结果补列也含此列）。
+        residue = residue_hex(body_buf, [(0, 10), (14, 16), (16, 16 + 16 * num)])
+        self.unknow_bytes = residue
+        for row in result:
+            row["unknow_bytes"] = residue
 
         return result

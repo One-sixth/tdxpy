@@ -2,7 +2,7 @@
 import struct
 from datetime import datetime
 
-from tdxpy.constants import SECURITY_COEFFICIENT
+from tdxpy.constants import INDEX_TYPES, SECURITY_COEFFICIENT
 from tdxpy.logger import logger
 from tdxpy.markets import StdMarket
 
@@ -174,13 +174,41 @@ def index_bytes(data, pos):
 
 # TODO 增加 get_coefficient 函数
 def get_security_coefficient(market=None, code=None):
-    """按 (market, code) 查快照/分时价格系数。
+    """按 (market, code) 查**快照/分时/其它通道**价格系数（quote 尺度）。
 
     未知代码段直接 raise NotImplementedError（绝不静默回退 0.01——
     静默回退曾导致 58 段科创ETF/18 段REITs 快照价格 ×10，2026-09-17 修复）。
+    ⚠️ std **分笔**帧的价格尺度与 quote 不同（见 get_tick_coefficient），
+    分笔 parser 应调后者，勿用本函数。
     """
     security_type = get_security_type(market=market, code=code)
     return SECURITY_COEFFICIENT[security_type][0]
+
+
+#: 分笔帧价格尺度为 quote 帧 1/10 的品种类型（2026-11-30 三方取证定案）。
+#: 这些类型通用系数 0.0001（quote 帧 ×10000 存），但 std 分笔帧按 ×1000 存，
+#: 分笔 parser 必须用 ×10 的系数才能还原真实价格。fail-closed：表内 0.0001
+#: 档位增删时下面断言红，强制同步复核分笔口径。
+_TICK_DECIMAL4_TYPES = frozenset({"SH_BOND", "SZ_BOND", "BJ_BOND", "BJ_PREFERRED"})
+assert _TICK_DECIMAL4_TYPES == frozenset(
+    k for k, v in SECURITY_COEFFICIENT.items() if v[0] == 0.0001
+), "SECURITY_COEFFICIENT 的 0.0001 档变化，须同步复核 _TICK_DECIMAL4_TYPES 与分笔尺度"
+
+
+def get_tick_coefficient(market=None, code=None):
+    """按 (market, code) 查 **std 分笔** 价格系数（tick 尺度，债券类 ×10）。
+
+    std 分笔帧（实时 0x0512 / 历史 0x0F01）的价格字段，对 0.0001 档品种
+    （SH_BOND/SZ_BOND/BJ_BOND/BJ_PREFERRED）按 ×1000 存，而 quote/分时帧
+    按 ×10000 存——共用 0.0001 系数会让分笔价格低 10×（2026-11-30 修复）。
+    其余品种两帧同尺度，系数不变。
+
+    全局 SECURITY_COEFFICIENT 表**不动**（动它会把分时/refresh_stream 的
+    四类价格打成 10×错误）；仅分笔 parser 调用本函数。
+    """
+    security_type = get_security_type(market=market, code=code)
+    base = SECURITY_COEFFICIENT[security_type][0]
+    return base * 10 if security_type in _TICK_DECIMAL4_TYPES else base
 
 
 def get_security_type(market, code):
@@ -214,8 +242,16 @@ def get_security_type(market, code):
         if code_head in ["15", "16", "18"]:  # 18=REITs（1801xx，2026-09-17 实测 raw×1000）
             return "SZ_FUND"
 
-        if code_head == "14":  # 2026-11-05 修正：14 段实为优先股（宁行优01 等，dp=2）——
-            return "SZ_PREFERRED"  # 曾误吞进 SZ_BOND 致价格 ×100 偏差（audit_price_scale 实锤）
+        # 2026-11-28 按官方号段表分型（深交所证券代码号段 1|4|0~9）：
+        #   140 = 优先股（dp=2，在线仅宁行优01/铁汉优01 2 只）→ 系数 0.01 保留；
+        #   143/144/146 = 企业 ABS、148/149 = 公司债（dp=4，共 1083 只）→ 0.0001。
+        # 旧版整段当优先股（0.01）致 1083 只快照价 ×100、日线却正确——静默错数据。
+        # 141/142（资管份额转让）、145（信用保护凭证）在线无标的，保持 raise 防御。
+        if str(code)[:3] == "140":
+            return "SZ_PREFERRED"
+
+        if str(code)[:3] in ("143", "144", "146", "148", "149"):
+            return "SZ_BOND"
 
         # 10-13 转债/债券；19/50/52/56 地方债/ABS/公司债（2026-11-05 LOW 批次登记，
         # 全量 security_list dp=4 + MAC K线恒等式 amount/(vol×close)=10（手）实测）
@@ -231,6 +267,17 @@ def get_security_type(market, code):
 
         if code_head in ["90"]:
             return "SH_B_STOCK"
+
+        # 2026-11-28 号段表 0|09 = 国债。必须是三位前缀「009」——
+        # 两位「09」既漏 "009001"[:2]=="00"，又误伤 090/091/099。须在 00 段前判定。
+        if str(code)[:3] == "009":
+            return "SH_BOND"
+
+        # 2026-11-28 号段表 7|5x = 国债预发行/债券分销/可转债申购配号（债券类）。
+        # 实锤：security_list 全量 27930 条中 75 段仅 754163 圣晖发债 / 756163 圣晖配号，
+        # dp=4、个股命令 close=100（面值）；不登记会让 fail-closed 误伤正常标的。
+        if code_head == "75":
+            return "SH_BOND"
 
         if code_head in ["00", "88", "99"]:
             return "SH_INDEX"
@@ -267,6 +314,18 @@ def get_security_type(market, code):
         f"未登记的品种代码段：market={market!r} code={code!r}（价格系数未知，拒绝猜测）。"
         "请在 tdxpy.helper.get_security_type 与 tdxpy.constants.SECURITY_COEFFICIENT 登记该代码段"
     )
+
+
+def is_index_code(market, code):
+    """是否指数段（bool 语义点专用：板块码入口/分时/vipdoc/锚点工具）。
+
+    判定统一走权威 get_security_type；未登记市场/代码段直接抛 NotImplementedError
+    （fail-closed，不吞异常）。bars() 不用本函数，而是用 get_security_type 的
+    品种类型直接分支路由（见 client.bars）。
+    """
+    if isinstance(code, (bytes, bytearray)):
+        code = code.decode("ascii", "ignore")
+    return get_security_type(market, code) in INDEX_TYPES
 
 
 def dump(buf):

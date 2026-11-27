@@ -204,16 +204,22 @@ class TestTicksSignedTradeCount(unittest.TestCase):
         self.assertEqual(rows[0]["trades"], -874)
 
     def test_ex_channel_signed(self):
-        """EX 通道（ExTicksCmd）：有符号 int32 解析（期权等未定性品种落 unknow_2）。"""
+        """EX 通道（ExTicksCmd）：有符号 int32 = 持仓变化。
+
+        2026-11-29 起期权并入 futures 分型（编码同构），trade_count=-874 → position_change，
+        bs_flag=8 → 买方向/8 秒（不再落 unknow）。
+        """
         from tdxpy.parser.mac.ex_bars import ExTicksCmd
 
         cmd = ExTicksCmd(_FakeClient())
-        cmd.setParams(8, "10011425", 0)  # 期权市场：trade_count 语义未实测
+        cmd.setParams(8, "10011425", 0)  # 期权市场已并入 futures
         rows = cmd.parseResponse(self._build_body())
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["asset_class"], "option")
-        self.assertEqual(rows[0]["unknow_2"], -874)
-        self.assertEqual(rows[0]["unknow_1"], 8)
+        self.assertEqual(rows[0]["asset_class"], "futures")
+        self.assertEqual(rows[0]["position_change"], -874)
+        self.assertIsNone(rows[0]["unknow_2"])
+        self.assertIsNone(rows[0]["unknow_1"])
+        self.assertEqual(rows[0]["bs_second"], 8)
 
 
 class TestMacTicksAuctionFilter(unittest.TestCase):

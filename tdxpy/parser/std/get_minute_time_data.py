@@ -2,7 +2,7 @@
 import struct
 from collections import OrderedDict
 
-from tdxpy.helper import get_price, get_security_coefficient
+from tdxpy.helper import get_price, get_security_coefficient, is_index_code
 from tdxpy.logger import logger
 from tdxpy.parser.base import BaseParser
 
@@ -36,19 +36,15 @@ class GetMinuteTimeData(BaseParser):
         # （bytes 经 str() 变 "b'601919'" → 恒 NotImplementedError → 恒 fallback 0.01）
         self.coefficient = get_security_coefficient(market=market, code=code)
 
-        # 2026-11-20：指数帧头没有 close 锚点（沪 000xxx / 深 399xxx / 北交所 899xxx），
-        # 记录起点扫描须放宽锚点自检，否则指数分时恒 0 行。
-        # 覆盖与 client.INDEX_CODE_PREFIXES 一致的指数段：沪 000/880/999、深 399、北交所 899。
-        code_text = code.decode("ascii", "ignore") if isinstance(code, (bytes, bytearray)) else str(code)
+        # 指数帧头有锚点但与累积末值差 1~9 raw，严格相等失败 → 须放宽起点自检（2026-11-28 实证）。
+        # 2026-11-28 判定统一走 helper.is_index_code（权威号段表 + market 维度，未知段 raise）。
+        # 禁止静默兜底：try 只包 int(market) 合法性检查；is_index_code 调用在 try 外、raise 原样冒出。
+        # 注：非法 market 在上方 get_security_coefficient 已抛 NotImplementedError，本 except 为方案要求的防御冗余。
         try:
-            market_id = int(market)
-        except (TypeError, ValueError):
-            market_id = -1
-        self.index_like = (
-            code_text.startswith("399")
-            or code_text.startswith("899")
-            or (market_id == 1 and code_text[:3] in ("000", "880", "999"))
-        )
+            int(market)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"指数段判定需要合法 market（0/1/2），收到 {market!r}") from exc
+        self.index_like = is_index_code(market, code)
 
         if type(code) is str:
             code = code.encode("utf-8")
@@ -97,9 +93,11 @@ class GetMinuteTimeData(BaseParser):
         价格贴面值、差分恒 0 时 cum[-1] 即绝对价 raw（如 1007440），同样命中锚点。
         返回 (off, trips)；无合格 off 返回 None。
 
-        ``strict=False``：指数帧头不含 close 锚点（2026-11-20 实测 sh.000001 偏移 86、
-        sz.399001 偏移 88 均可精确对齐但锚点自检恒失败），此时收集全部「精确对齐 +
+        ``strict=False``：指数帧头**有** close 锚点，但与累积末值差 1~9 raw（跨通道
+        舍入噪声），精确相等自检不过（2026-11-28 实证）。此时收集全部「精确对齐 +
         vol≥0 + 收盘 raw>0」的候选，取价格序列最平滑（归一化最大单步跳幅最小）的一个。
+        平滑度只算相邻差分——首笔 cum[0] 是绝对价位（开盘价）、不是跳幅，计入会错选
+        切进首 varint 的起点（末价 3606→159，2026-11-28 修复）。
         """
         candidates = []
         for off in range(12, 130):
@@ -122,7 +120,8 @@ class GetMinuteTimeData(BaseParser):
         if not strict and candidates:
             def _smoothness(item):
                 cum = item[2]
-                steps = [abs(cum[0])] + [abs(cum[i] - cum[i - 1]) for i in range(1, len(cum))]
+                # cum[0] 是首笔绝对价位（开盘价），不是跳幅——计入会奖励错位起点
+                steps = [abs(cum[i] - cum[i - 1]) for i in range(1, len(cum))] or [0]
                 return max(steps) / max(1, abs(cum[-1]))
 
             best = min(candidates, key=_smoothness)
@@ -158,7 +157,7 @@ class GetMinuteTimeData(BaseParser):
         trips = None
         located = self._locate_records(body, num, strict=True)
         if not located and getattr(self, "index_like", False):
-            # 指数帧头无 close 锚点：放宽自检，取最平滑的精确对齐候选
+            # 指数锚点非精确相等：放宽自检，取相邻差分最平滑的精确对齐候选
             located = self._locate_records(body, num, strict=False)
             if located:
                 logger.info(f"0x051D 指数帧放宽锚点自检命中，记录起点 off={located[0]}")
@@ -176,8 +175,19 @@ class GetMinuteTimeData(BaseParser):
             return []
 
         prices, last = [], 0
-        for p, _, vol in trips:
+        # 指数分时 0x051D 的 variant_3 位实为成交额/10000（万元），无成交量语义。
+        # 方案 A：指数 vol=None、新增 amount=variant_3×10000（元）；个股/ETF vol 是真手数，保留。
+        index_like = getattr(self, "index_like", False)
+        for p, _, variant_3 in trips:
             last += p
-            prices.append(OrderedDict([("price", float(last) * self.coefficient), ("vol", vol)]))
+            prices.append(
+                OrderedDict(
+                    [
+                        ("price", float(last) * self.coefficient),
+                        ("vol", None if index_like else variant_3),
+                        ("amount", variant_3 * 10000 if index_like else None),
+                    ]
+                )
+            )
 
         return prices

@@ -14,7 +14,7 @@ class TdxDailyBarReader(BaseReader):
     读取通达信日线数据（vipdoc/{sh,sz,bj}/lday/*.day，A股/指数/基金/债券，北交所同格式）
 
     每条 32 字节 `<IIIIIfII`（低字节在前）：
-      date(u32 YYYYMMDD) | open,high,low,close(u32, ×100) | amount(f32, 单位元) | volume(u32, 股) | rsv(u32)
+      date(u32 YYYYMMDD) | open,high,low,close(u32, ×100) | amount(f32, 单位元) | vol(u32, 股) | rsv(u32)
 
     28~31 字节 rsv 考古结论（2026-09-15 全历史扫描 + API 除权对照，详见知识库《数据获取经验.md》）：
       - 不是除权/股本标志（跨市场翻转日同步、与除权日零重合）
@@ -137,11 +137,11 @@ class TdxDailyBarReader(BaseReader):
         coefficient = self.SECURITY_COEFFICIENT[security_type]
         data = [self._df_convert(row_, coefficient) for row_ in self.parse_data_by_file(filename)]
 
-        df = pd.DataFrame(data=data, columns=["date", "open", "high", "low", "close", "amount", "volume"])
+        df = pd.DataFrame(data=data, columns=["date", "open", "high", "low", "close", "amount", "vol"])
         df.index = pd.to_datetime(df.date, errors="coerce")
         # df.index = pd.to_datetime(df.date)
 
-        return df[["open", "high", "low", "close", "amount", "volume"]]
+        return df[["open", "high", "low", "close", "amount", "vol"]]
 
     def get_df_by_code(self, code, exchange):
         """
@@ -207,8 +207,13 @@ class TdxDailyBarReader(BaseReader):
             if code_head in ["15", "16", "18"]:  # 18=REITs（1801xx，与 helper 09-17 实测版对齐）
                 return "SZ_FUND"
 
-            if code_head == "14":  # 2026-11-05 同步 helper：14 段实为优先股（曾误吞 SZ_BOND ×100 偏差）
+            # 2026-11-28 同步 helper 号段分型：140=优先股(dp=2)；143/144/146=ABS、
+            # 148/149=公司债(dp=4) → SZ_BOND。141/142/145 在线无标的，保持 raise。
+            if basename[2:5] == "140":
                 return "SZ_PREFERRED"
+
+            if basename[2:5] in ("143", "144", "146", "148", "149"):
+                return "SZ_BOND"
 
             # 2026-11-05 同步 helper 段登记超集（地方债/ABS/公司债，dp=4）
             if code_head in ["10", "11", "12", "13", "19", "50", "52", "56"]:
@@ -223,6 +228,16 @@ class TdxDailyBarReader(BaseReader):
 
             if code_head in ["90"]:
                 return "SH_B_STOCK"
+
+            # 2026-11-28 同步 helper 权威口径：号段表 0|09=国债，三位前缀「009」
+            # （basename="sh009001"，[2:5]=="009"；两位 code_head["00"] 抓不到）。
+            # 必须限定 SH 分支内——sz/bj 同码非国债段。
+            if basename[2:5] == "009":
+                return "SH_BOND"
+
+            # 2026-11-28 同步 helper：75 段债券发行/配号（dp=4，系数 0.0001）
+            if code_head == "75":
+                return "SH_BOND"
 
             if code_head in ["00", "88", "99"]:
                 return "SH_INDEX"

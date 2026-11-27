@@ -41,36 +41,36 @@ class TestFinanceFixtureOffline(unittest.TestCase):
     def test_amount_fields_x1000(self):
         """20 个金额字段 = 千元口径（锚定 ×1000 后的具体值，防回退 ×10000）。"""
         expect = {
-            "zongzichan": 309050784000.0,
-            "liudongzichan": 260724656000.0,
-            "gudingzichan": 22220890000.0,
-            "wuxingzichan": 8578744000.0,
-            "liudongfuzhai": 46645076000.0,
-            "changqifuzhai": 10842758000.0,
-            "jingzichan": 251253600000.0,
-            "zhuyingshouru": 90703264000.0,
-            "zhuyinglirun": 9473762000.0,
-            "yingyelirun": 61411288000.0,
-            "jingyingxianjinliu": 70690752000.0,
-            "zongxianjinliu": 58387000000.0,
-            "cunhuo": 61317208000.0,
-            "lirunzonghe": 61438420000.0,
-            "shuihoulirun": 46033328000.0,
-            "jinglirun": 44516880000.0,
-            "weifenpeilirun": 199683216000.0,
+            "total_assets": 309050784000.0,
+            "current_assets": 260724656000.0,
+            "fixed_assets": 22220890000.0,
+            "intangible_assets": 8578744000.0,
+            "current_liabilities": 46645076000.0,
+            "long_term_liabilities": 10842758000.0,
+            "net_assets": 251253600000.0,
+            "main_revenue": 90703264000.0,
+            "main_profit": 9473762000.0,
+            "operating_profit": 61411288000.0,
+            "operating_cashflow": 70690752000.0,
+            "total_cashflow": 58387000000.0,
+            "inventory": 61317208000.0,
+            "total_profit": 61438420000.0,
+            "after_tax_profit": 46033328000.0,
+            "net_profit": 44516880000.0,
+            "undistributed_profit": 199683216000.0,
         }
         for k, v in expect.items():
             self.assertAlmostEqual(self.row[k], v, delta=abs(v) * 1e-6, msg=f"{k} 应为 ×1000 口径")
 
     def test_share_fields_x10000(self):
         """股本字段回归防线：仍为万股口径（×10000 → 股）。"""
-        self.assertAlmostEqual(self.row["zongguben"], 1250081562.5, delta=1.0)
-        self.assertAlmostEqual(self.row["liutongguben"], 1250081562.5, delta=1.0)
+        self.assertAlmostEqual(self.row["total_shares"], 1250081562.5, delta=1.0)
+        self.assertAlmostEqual(self.row["float_shares"], 1250081562.5, delta=1.0)
 
     def test_identity_offline(self):
         """恒等式：负债 + 权益 ≈ 总资产（±0.5%，茅台工商业布局）。"""
-        zz = self.row["zongzichan"]
-        liab_eq = self.row["liudongfuzhai"] + self.row["changqifuzhai"] + self.row["jingzichan"]
+        zz = self.row["total_assets"]
+        liab_eq = self.row["current_liabilities"] + self.row["long_term_liabilities"] + self.row["net_assets"]
         self.assertLess(abs(liab_eq - zz) / zz, 0.005)
 
 
@@ -96,8 +96,8 @@ class TestFinanceUnitOnline(unittest.TestCase):
         """总资产/净利润落披露量级区间（×1000 口径）。"""
         for sym, name, zz_rng, lr_rng, _ in SAMPLES:
             f = self.client.finance(sym)
-            zz = float(f["zongzichan"].iloc[0])
-            lr = float(f["jinglirun"].iloc[0])
+            zz = float(f["total_assets"].iloc[0])
+            lr = float(f["net_profit"].iloc[0])
             self.assertTrue(
                 zz_rng[0] <= zz <= zz_rng[1],
                 f"{name} 总资产 {zz:.3e} 未落入披露区间 {zz_rng}（×1000 口径失效？）",
@@ -111,16 +111,16 @@ class TestFinanceUnitOnline(unittest.TestCase):
         """财务恒等式：负债 + 权益 ≈ 总资产（茅台工商业布局，±25%）。"""
         f = self.client.finance("sh.600519")
         r = f.iloc[0]
-        zz = float(r["zongzichan"])
-        liab = float(r["liudongfuzhai"]) + float(r["changqifuzhai"])
-        equity = float(r["jingzichan"])
+        zz = float(r["total_assets"])
+        liab = float(r["current_liabilities"]) + float(r["long_term_liabilities"])
+        equity = float(r["net_assets"])
         self.assertLess(abs(liab + equity - zz) / zz, 0.25)
 
     def test_share_fields_unchanged(self):
         """股本字段回归防线：×10000（万股→股）不受金额修正影响。"""
         for sym, name, _, _, shares in SAMPLES:
             f = self.client.finance(sym)
-            zg = float(f["zongguben"].iloc[0])
+            zg = float(f["total_shares"].iloc[0])
             self.assertAlmostEqual(
                 zg / shares, 1.0, delta=0.05,
                 msg=f"{name} 总股本 {zg:.3e} 偏离披露 {shares:.3e} 超 5%",
